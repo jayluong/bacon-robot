@@ -24,6 +24,8 @@ avatar/frames/
 # Full copies of a robot's flash taken before setup erases it: private.
 backups/
 *.wav
+# Test audio made with the Mac's built-in voice (no one's real voice).
+!tests/gateway/fixtures/*.wav
 *.mp3
 *.mp4
 *.mov

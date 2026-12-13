@@ -57,6 +57,9 @@ _RAW_VOICE_ID_RE = re.compile(r"^[A-Za-z0-9]{16,32}$")
 
 
 _SLOTS: asyncio.Semaphore | None = None
+# One kept-alive connection per event loop: a fresh HTTPS handshake for every
+# sentence cost about 70 ms (13 Dec 2026).
+_CLIENTS: dict[int, Any] = {}
 
 
 class ElevenLabsEngine(TTSEngine):
@@ -157,16 +160,30 @@ class ElevenLabsEngine(TTSEngine):
         global _SLOTS
         if _SLOTS is None:
             _SLOTS = asyncio.Semaphore(max(1, int(os.getenv("STACKCHAN_ELEVEN_CONCURRENCY", "2") or 2)))
-        async with _SLOTS, httpx.AsyncClient(**client_kwargs) as client:
-            for attempt in range(4):
-                resp = await client.post(
-                    f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
-                    headers={"xi-api-key": api_key},
-                    json={"text": text, "model_id": model_id},
-                )
-                if resp.status_code != 429:
-                    break
-                await asyncio.sleep(0.4 * (attempt + 1))
+        if self._transport is None:
+            loop_id = id(asyncio.get_running_loop())
+            client = _CLIENTS.get(loop_id)
+            if client is None or client.is_closed:
+                client = _CLIENTS[loop_id] = httpx.AsyncClient(**client_kwargs)
+            own_client = None
+        else:
+            client = own_client = httpx.AsyncClient(**client_kwargs)
+        try:
+            async with _SLOTS:
+                for attempt in range(4):
+                    # Raw 16 kHz PCM: no MP3 to decode or resample.
+                    resp = await client.post(
+                        f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+                        params={"output_format": "pcm_16000"},
+                        headers={"xi-api-key": api_key},
+                        json={"text": text, "model_id": model_id},
+                    )
+                    if resp.status_code != 429:
+                        break
+                    await asyncio.sleep(0.4 * (attempt + 1))
+        finally:
+            if own_client is not None:
+                await own_client.aclose()
         if resp.status_code != 200:
             raise RuntimeError(
                 f"ElevenLabs synthesis failed: HTTP {resp.status_code} {resp.text[:200]!r}"
@@ -175,7 +192,10 @@ class ElevenLabsEngine(TTSEngine):
         if not mp3_bytes:
             raise RuntimeError("ElevenLabs returned an empty audio body.")
 
-        sample_rate, pcm = _decode_mp3_to_pcm16_mono(mp3_bytes)
+        if resp.headers.get("content-type", "").startswith("audio/pcm"):
+            sample_rate, pcm = 16000, mp3_bytes[: len(mp3_bytes) - len(mp3_bytes) % 2]
+        else:
+            sample_rate, pcm = _decode_mp3_to_pcm16_mono(mp3_bytes)
         if sample_rate != DEVICE_SAMPLE_RATE:
             pcm = resample_pcm16_linear(pcm, sample_rate, DEVICE_SAMPLE_RATE)
 

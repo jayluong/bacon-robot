@@ -231,6 +231,20 @@ LINES = {
     "eight_none": ("calm", [
         ("", "No shake, no fortune. The spirits are shy."),
     ]),
+    "picture_looking": ("excited", [
+        ("", "Coming right up: {what}."),
+        ("", "Let me find {what}."),
+        ("", "Looking for {what}."),
+    ]),
+    "picture_shown": ("happy", [
+        ("", "There it is."),
+        ("", "Ta-da."),
+        ("", "Here you go."),
+    ]),
+    "picture_missing": ("sad", [
+        ("", "I couldn't find a picture of {what}."),
+        ("", "No luck finding {what}. Try asking another way?"),
+    ]),
     "follow_on": ("happy", [
         ("", "Following you. Walk slowly, I'm watching."),
         ("", "Eyes on you. Go on, move."),

@@ -270,6 +270,12 @@ RESUME_S = float(os.environ.get("BACON_RESUME_S", "90"))
 # "tap my head to spin" and ended its turn without opening it (5 Dec 2026).
 SLOT_ASK = re.compile(r"(?i)\bslots?(\s+machines?)?\b|\bone[- ]armed bandit\b")
 EIGHT_ASK = re.compile(r"(?i)\b(magic\s+)?(8|eight)[- ]?ball\b")
+# "Show me a picture of X": the brain finds and draws it. On Hermes the model said
+# "There's a red panda on my screen" without calling show_picture, twice in a row,
+# and the face stayed up (13 Dec 2026).
+PICTURE_ASK = re.compile(r"(?i)^\W*(?:(?:can|could|would) you\s+|please\s+)?(?:show|find|get|pull up|bring up)\s+"
+                         r"(?:me\s+|us\s+)?(?:a|an|some|the)?\s*(?:picture|photo|image|pic|photograph)s?\s+of\s+"
+                         r"(?P<what>.+?)\W*$")
 # "Follow me" / "stop following": the brain switches it, not the model. On Hermes
 # the model answered "Done." to "stop following me" without calling the tool,
 # and the head kept chasing faces (13 Dec 2026).
@@ -422,6 +428,8 @@ class Brain:
         self.life = life.Life(self)
         self.genre = music.Genre()
         self.voice = voice.Voice()
+        self.voice_task: asyncio.Task | None = None   # the wake speaker's voiceprint, being taken
+        self.cut_question = ""
         self.music_votes: list[tuple[float, str]] = []  # recent "this is music of kind X" verdicts
         self.recent_clips: list[str] = []  # the last few things the owner said, for "learn my voice"
         self.held_utt: dict | None = None  # one utterance handed back for the next reader
@@ -880,6 +888,7 @@ class Brain:
             await self.say(mcp, line)
             await self.call(mcp, "set_avatar", face="idle" if quiet else "happy")
         stopped_by_voice = False
+        woken = False  # "Hey Bacon" stopped the dance
         if quiet:
             stopped_by_voice = await self.sway(mcp, persona, seconds, stop_when_quiet)
         else:
@@ -897,6 +906,14 @@ class Brain:
                     # Only a deliberate head pat / tap / wave stops the dance;
                     # strokes happen when people pet it while it grooves.
                     if utt is not None and utt.get("event") == "wake":
+                        break
+                    if utt is not None and utt.get("wake"):
+                        # "Hey Bacon, ..." mid-dance: stop and answer it. Back in the
+                        # queue, wake_after starts the turn once the dance is over.
+                        log.info("dance: stopped for %r", (utt.get("question") or "")[:60])
+                        self.utterances.put_nowait(utt)
+                        asyncio.create_task(self.wake_after(utt))
+                        woken = True
                         break
                     if utt is not None and utt.get("dance_stop"):
                         # Spoken "stop dancing" (the ears listen through beat mode).
@@ -920,7 +937,7 @@ class Brain:
             pass
         if stopped_by_voice:
             await self.express(mcp, "dance_stop")
-        elif not quiet:
+        elif not quiet and not woken:
             await self.express(mcp, "dance_done")
         # Bring the everyday faces back to the front of the robot's memory,
         # so the next search badge is instant and the hat is what gets dropped.
@@ -2050,6 +2067,27 @@ class Brain:
             await self.express(mcp, "digging", keep=True, face=False)
             return await task
 
+    async def start_voice_lock(self, utt: dict, question: str) -> None:
+        """Lock the chat to whoever said the wake phrase. A long clip is checked
+        first, so a command is cut where another voice carries on; otherwise the
+        voiceprint is taken in the background and the answer starts at once
+        (it held every reply up by 0.2-0.4 s, 13 Dec 2026)."""
+        await self.voice_settled()   # the last chat's voiceprint must not land after this one starts
+        self.cut_question = ""
+        clip = utt.get("clip", "") if utt.get("wake") else ""
+        self.voice.end_session()
+        if clip and question and not question.startswith("__") and self.voice.may_cut(utt.get("words"), question):
+            self.voice_task = None
+            self.cut_question = await asyncio.to_thread(self.voice.own_words, clip, utt["words"], question)
+        else:
+            self.voice_task = asyncio.create_task(asyncio.to_thread(self.voice.begin_session, clip)) if clip else None
+
+    async def voice_settled(self) -> None:
+        """The chat's voiceprint is ready (it may still be computing after a wake)."""
+        task = getattr(self, "voice_task", None)
+        if task is not None and not task.done():
+            await asyncio.gather(task, return_exceptions=True)
+
     async def finish_thought(self, text: str) -> str:
         """If the command sounds unfinished, wait for the same speaker to say
         the rest and join it on. Another voice is skipped; a tap or other event
@@ -2074,6 +2112,7 @@ class Brain:
                 self.held_utt = utt
                 break
             clip = utt.get("clip", "")
+            await self.voice_settled()
             if clip and not await asyncio.to_thread(self.voice.same_speaker, clip):
                 log.info("continuation from another voice, ignored")
                 continue
@@ -2124,9 +2163,12 @@ class Brain:
                     if clip and self.voice.enrolled and not await asyncio.to_thread(self.voice.is_owner, clip):
                         log.info("follow-up from another voice, ignored: %r", text[:60])
                         continue  # a guest, or a call on speaker
+                    await self.voice_settled()
                     if utt.get("wake"):
                         # "Hey Bacon" mid-chat: whoever said it has the floor now.
-                        await asyncio.to_thread(self.voice.begin_session, clip)
+                        await self.start_voice_lock(utt, text)
+                        text = self.cut_question or text
+                        await self.voice_settled()
                     elif clip and not await asyncio.to_thread(self.voice.same_speaker, clip):
                         log.info("follow-up from a voice other than the one that woke me, ignored: %r", text[:60])
                         continue  # the TV, or people talking to each other
@@ -2155,7 +2197,8 @@ class Brain:
             self.utterances.get_nowait()
         first = record.get("wake", {})
         question = (first.get("question") or "").strip()
-        await asyncio.to_thread(self.voice.begin_session, first.get("clip", "") if first.get("wake") else "")
+        await self.start_voice_lock(first, question)
+        question = self.cut_question or question
         if question and not question.startswith("__"):
             question = await self.finish_thought(question)
         if question == "__dance__":
@@ -2287,6 +2330,23 @@ class Brain:
                     await self.express(mcp, "slot_already")
                 rounds[-1]["answer"] = "(slot machine)"
                 last_route = "slot"
+                break
+            pic = PICTURE_ASK.match(question)
+            if pic and len(question.split()) <= 16 and getattr(self, "overlays", None):
+                what = pic.group("what")
+                rounds.append({"question": question, "route": "picture"})
+                self.life.hold(20)
+                search = asyncio.create_task(self.show_picture(mcp, what[:120]))
+                await self.express(mcp, "picture_looking", what=what)   # said while it searches
+                result = await search
+                if self.picture_pending:
+                    await self.draw_picture(mcp)
+                    await self.express(mcp, "picture_shown", what=what, face=False)
+                else:
+                    log.info("picture route: %s", result)
+                    await self.express(mcp, "picture_missing", what=what)
+                rounds[-1]["answer"] = f"({result})"
+                last_route = "picture"
                 break
             follow_on = bool(FOLLOW_ASK.search(question)) and not UNFOLLOW_ASK.search(question)
             if (follow_on or UNFOLLOW_ASK.search(question)) and len(question.split()) <= 8 \
@@ -2448,24 +2508,37 @@ class Brain:
         node = os.environ.get("BACON_NODE") or shutil.which("node", path=env["PATH"]) or next(
             (str(p) for p in sorted(Path.home().glob(".local/share/mise/installs/node/*/bin/node")) if p.exists()), "")
         js = ("--js-runtimes", f"node:{node}") if node else ()
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                ytdlp, "--no-playlist", "--no-warnings", "-q", "--force-overwrites", *js,
-                "-f", "bv*[height<=360][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=360]+ba/b[height<=360]/b",
-                "--merge-output-format", "mp4", "--download-sections", f"*0-{int(VIDEO_S)}",
-                "--print", "after_move:%(title)s", "-o", str(out.with_suffix("")) + ".%(ext)s", "--", target,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=45)
-        except asyncio.TimeoutError:
-            proc.kill()
-            return "", "the video took too long to fetch"
-        except Exception as exc:
-            log.warning("video fetch failed: %r", exc)
-            return "", "the video search failed"
-        if proc.returncode != 0 or not out.exists():
-            log.warning("video fetch: %s", stderr.decode(errors="replace")[-300:])
-            return "", "could not find a video of that"
-        return str(out), (stdout.decode(errors="replace").strip().splitlines() or [what])[-1]
+        fmt = ("-f", "bv*[height<=360][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=360]+ba/b[height<=360]/b",
+               "--merge-output-format", "mp4")
+        # A short video downloads whole in a few seconds. Cutting the first
+        # VIDEO_S seconds out of a long one goes through ffmpeg at about twice
+        # real time: 45 s and a timeout for a 15-minute top result (13 Dec
+        # 2026). So the first short one of the top five is taken; only a page
+        # address or no short result falls back to the cut.
+        tries = [(f"ytsearch5:{what}", ("--match-filter", f"duration <= {int(VIDEO_S * 2.5)} & !is_live",
+                                       "--max-downloads", "1"))] if target.startswith("ytsearch") else []
+        tries.append((target, ("--download-sections", f"*0-{int(VIDEO_S)}")))
+        started = time.monotonic()
+        for source, how in tries:
+            out.unlink(missing_ok=True)
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    ytdlp, "--no-playlist", "--no-warnings", "-q", "--force-overwrites", *js, *fmt, *how,
+                    "--print", "after_move:%(title)s", "-o", str(out.with_suffix("")) + ".%(ext)s", "--", source,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=max(5.0, 45 - (time.monotonic() - started)))
+            except asyncio.TimeoutError:
+                proc.kill()
+                return "", "the video took too long to fetch"
+            except Exception as exc:
+                log.warning("video fetch failed: %r", exc)
+                return "", "the video search failed"
+            # 101: stopped on purpose after the first download (--max-downloads)
+            if proc.returncode in (0, 101) and out.exists():
+                log.info("video fetched in %.1f s", time.monotonic() - started)
+                return str(out), (stdout.decode(errors="replace").strip().splitlines() or [what])[-1]
+            log.info("video fetch (%s): %s", source[:40], stderr.decode(errors="replace")[-200:] or "no short match")
+        return "", "could not find a video of that"
 
     async def start_video(self, mcp: ClientSession) -> None:
         pending, self.video_pending = self.video_pending, None

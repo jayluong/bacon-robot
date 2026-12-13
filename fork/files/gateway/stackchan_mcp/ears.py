@@ -25,6 +25,12 @@ Enable with STACKCHAN_EARS=1 and STACKCHAN_EARS_HOOK_URL (the brain's
 /utterance endpoint). Tunables: STACKCHAN_EARS_MODEL (default small.en),
 STACKCHAN_EARS_END_SILENCE_MS (800), STACKCHAN_EARS_MARGIN_DB (8),
 STACKCHAN_EARS_MIN_DBFS (-50).
+
+The end of an utterance is decided by a speech detector (Silero VAD, which
+ships with faster-whisper), not by loudness: room noise and music right after
+a command used to hold the utterance open for seconds (2.3 s measured on 13
+Dec 2026). STACKCHAN_EARS_VAD=0 goes back to loudness only;
+STACKCHAN_EARS_VAD_END_MS (600) is how long a pause ends an utterance.
 """
 
 from __future__ import annotations
@@ -73,7 +79,9 @@ WAKE_NAME = os.environ.get("STACKCHAN_WAKE_NAME", "bacon").strip().lower()
 _SOUNDS_LIKE = {"bacon": ("bacon", "bacons", "bacon's", "bakon", "baken", "bakin", "baking", "beacon", "beacons", "bake on",
                           "bake and", "bake in", "baked in", "bake it", "bacan", "bay con", "bay can", "baycon", "becon",
                           "beckon", "bakken", "bagan", "began", "begin", "big n", "big and", "bigen", "break in",
-                          "pagan", "vegan", "taken", "macon", "aiken", "akon")}
+                          "pagan", "vegan", "taken", "macon", "aiken", "akon",
+                          # over music through the robot's mic: "Say, Baker, what is ..." (13 Dec 2026)
+                          "baker", "bakers")}
 WAKE_STRONG_MIN_LOGPROB = float(os.environ.get("STACKCHAN_EARS_WAKE_STRONG_MIN_LOGPROB", "-1.25"))
 # the bare name ("Bacon, what time is it?") wakes it only with
 # STACKCHAN_WAKE_BARE=1. Off: the owner wants "Hey Bacon" only (7 Dec 2026).
@@ -99,7 +107,11 @@ def build_wake(name: str, extra: str = "") -> tuple[re.Pattern, re.Pattern, re.P
     alt = "|".join(re.escape(f).replace(r"\ ", r"\W+") for f in sorted(set(forms), key=len, reverse=True))
     true = "|".join(re.escape(f) for f in (name, name + "s", name + "'s")) if name else alt
     lead = r"(?i)^\W*((so|um|uh|oh|and|alright|yeah|well|now)\W+){0,2}"
-    hey = r"(hey\W+there|hey\W+hey|hey|hi|yo|okay|ok|hello|hay|heya|hiya|hei|ey|oi)"
+    # "Say, Baker" and "Stay Bacon" are Whisper's "hey" over music and room noise
+    # (13 Dec 2026). "say," counts before any spelling of the name ("say bacon"
+    # is ordinary speech); "stay" only before the name itself.
+    hey = (r"(hey\W+there|hey\W+hey|hey|hi|yo|okay|ok|hello|hay|heya|hiya|hei|ey|oi|say(?=,)"
+           r"|stay(?=\W+(?:%s)(?![\w])))" % true)
     return (
         re.compile(lead + hey + r"\W+(%s)\b[\s,.!?:;-]*" % alt),
         re.compile(lead + r"(a|ay|aye|eh|hate)\W+(%s)(?![\w'])(\s*[,.!?:;]+\s*|\s*$)" % true),
@@ -168,6 +180,32 @@ OVER_STOP = re.compile(r"(?i)^\W*(okay |ok |hey |please )?(stop|stop it|stop tal
                        r"hold on|wait|never ?mind|shush|zip it)( please| now)?\W*$")
 
 
+def _norm_words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def stitch(head: str, window: str) -> str:
+    """Join a command heard so far to a later, overlapping window: "show me a
+    picture of the re-" + "bacon. Show me a picture of the red finger." ->
+    "show me a picture of the red finger." Unchanged when they do not overlap."""
+    words = head.split()
+    if words and words[-1].endswith("-"):
+        words = words[:-1]                 # cut off at the end of the earlier window
+    a, b, raw = _norm_words(" ".join(words)), _norm_words(window), window.split()
+    for k in range(min(len(a), 8), 1, -1):
+        tail = a[-k:]
+        for i in range(len(b) - k + 1):
+            if b[i:i + k] == tail:
+                # raw words of the window after the overlap (same count as the normalised ones)
+                rest = [w for w in raw if _norm_words(w)]
+                return " ".join(words + rest[i + k:]) if len(rest) == len(b) else head
+    return head
+
+
+def sentence_done(text: str) -> bool:
+    return len(_norm_words(text)) >= 3 and bool(re.search(r"[.?!]\s*$", text)) and not text.rstrip().endswith("-")
+
+
 def is_echo(text: str, spoken: str) -> bool:
     """True when what the mic heard is the robot's own words coming back:
     most of the heard words appear, in order, in what it was saying."""
@@ -207,17 +245,77 @@ def is_dance_stop(text: str) -> bool:
     return len(rest.split()) <= 5 and bool(DANCE_STOP_SHORT.search(rest))
 
 
-class Segmenter:
-    """Energy endpointer over 16-bit mono PCM in 30 ms windows."""
+class StreamVad:
+    """Silero VAD run chunk by chunk as the audio arrives (512 samples at
+    16 kHz, well under a millisecond each). ``prob`` is the speech
+    probability of the latest chunk."""
 
-    def __init__(self) -> None:
+    CHUNK = 512
+    CONTEXT = 64
+
+    def __init__(self, session: Any) -> None:
+        import numpy as np
+
+        self.np = np
+        self.session = session
+        self.h = np.zeros((1, 1, 128), dtype=np.float32)
+        self.c = np.zeros((1, 1, 128), dtype=np.float32)
+        self.ctx = np.zeros(self.CONTEXT, dtype=np.float32)
+        self.buf = np.zeros(0, dtype=np.float32)
+        self.prob = 0.0
+
+    _session: Any = None
+
+    @classmethod
+    def load(cls) -> "StreamVad | None":
+        if os.environ.get("STACKCHAN_EARS_VAD", "1") != "1":
+            return None
+        try:
+            if cls._session is None:
+                import faster_whisper
+                import onnxruntime
+
+                opts = onnxruntime.SessionOptions()
+                opts.inter_op_num_threads = opts.intra_op_num_threads = 1
+                opts.log_severity_level = 4
+                path = Path(faster_whisper.__file__).parent / "assets" / "silero_vad_v6.onnx"
+                cls._session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"], sess_options=opts)
+            return cls(cls._session)
+        except Exception as exc:  # no onnxruntime / model: loudness only
+            logger.warning("ears: speech detector unavailable (%s); using loudness only", exc)
+            return None
+
+    def feed(self, samples: Any) -> float:
+        np = self.np
+        self.buf = np.concatenate([self.buf, np.asarray(samples, dtype=np.float32) / 32768.0])
+        while len(self.buf) >= self.CHUNK:
+            chunk, self.buf = self.buf[: self.CHUNK], self.buf[self.CHUNK:]
+            inp = np.concatenate([self.ctx, chunk])[None, :]
+            out, self.h, self.c = self.session.run(None, {"input": inp, "h": self.h, "c": self.c})
+            self.ctx = chunk[-self.CONTEXT:]
+            self.prob = float(np.asarray(out).ravel()[-1])
+        return self.prob
+
+
+VAD_START = 0.5   # speech probability that starts an utterance (with loudness)
+VAD_KEEP = 0.35   # ...and that keeps one going
+
+
+class Segmenter:
+    """Endpointer over 16-bit mono PCM in 30 ms windows: loudness plus a
+    speech detector to start an utterance, the speech detector alone to end
+    it (loudness only when the detector is unavailable)."""
+
+    def __init__(self, vad: "StreamVad | None | bool" = True) -> None:
         self.win = DEVICE_SAMPLE_RATE * WIN_MS // 1000
-        self.end_silence = _env_int("STACKCHAN_EARS_END_SILENCE_MS", 800)
+        self.vad = StreamVad.load() if vad is True else (vad or None)
+        self.end_silence = _env_int("STACKCHAN_EARS_VAD_END_MS", 600) if self.vad else \
+            _env_int("STACKCHAN_EARS_END_SILENCE_MS", 800)
         self.margin = _env_int("STACKCHAN_EARS_MARGIN_DB", 8)
         self.min_dbfs = float(_env_int("STACKCHAN_EARS_MIN_DBFS", -50))
         self.max_ms = _env_int("STACKCHAN_EARS_MAX_MS", 15000)
         self.buf = array.array("h")
-        self.preroll: deque[array.array] = deque(maxlen=10)  # 300 ms
+        self.preroll: deque[array.array] = deque(maxlen=15)  # 450 ms: the detector needs a moment to fire
         self.floor: float | None = None
         self.in_speech = False
         self.speech_run = 0
@@ -240,9 +338,14 @@ class Segmenter:
             elif not self.in_speech:
                 self.floor += (lv - self.floor) * 0.01
             loud = lv >= max(self.min_dbfs, self.floor + self.margin)
+            if self.vad is not None:
+                prob = self.vad.feed(w)
+                speech = prob >= VAD_KEEP if self.in_speech else (loud and prob >= VAD_START)
+            else:
+                speech = loud
             if not self.in_speech:
                 self.preroll.append(w)
-                self.speech_run = self.speech_run + WIN_MS if loud else 0
+                self.speech_run = self.speech_run + WIN_MS if speech else 0
                 if self.speech_run >= 90:
                     self.in_speech = True
                     self.utt = array.array("h")
@@ -253,7 +356,7 @@ class Segmenter:
                     self.speech_ms = self.speech_run
                 continue
             self.utt.extend(w)
-            if loud:
+            if speech:
                 self.silence_run = 0
                 self.speech_ms += WIN_MS
             else:
@@ -430,6 +533,7 @@ class Ears:
         self.spoken: deque[tuple[float, str]] = deque(maxlen=12)   # what the robot said lately
         self._model: Any = None
         self._voiced_ms = 0
+        self._words: list = []
         self._stt_lock = asyncio.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
 
@@ -656,7 +760,13 @@ class Ears:
             self.music.candidate_ready = False
             asyncio.create_task(self._post_music("music_candidate"))
         if self.music.on():
-            self._spot(pcm)
+            # The spotter is the fallback for when the endpointer cannot end an
+            # utterance under music. The speech detector usually can, and lively
+            # talk alone scores as "music": the spotter then answered half a
+            # sentence ("...what the weather is going on?", 13 Dec 2026). So it
+            # only fires without the detector or once an utterance is stuck.
+            stuck = self.seg.in_speech and len(self.seg.utt) > DEVICE_SAMPLE_RATE * 6
+            self._spot(pcm, fire=self.seg.vad is None or stuck)
         else:
             self.spot_buf = array.array("h")
         # Music keeps the endpointer "in speech": cap segments at 8 s so a
@@ -763,7 +873,7 @@ class Ears:
             return True
         return self.spotter is not None and self.spotter.heard_within(utterance_s + 2.5)
 
-    def _spot(self, pcm: bytes) -> None:
+    def _spot(self, pcm: bytes, fire: bool = True) -> None:
         """With music on, the endpointer's noise floor climbs to the music
         and it stops hearing speech. Instead transcribe the last 4 s every
         1.5 s and look for an addressed wake anywhere in it."""
@@ -772,6 +882,8 @@ class Ears:
         if len(self.spot_buf) > keep:
             del self.spot_buf[: len(self.spot_buf) - keep]
         self._spot_new += len(pcm) // 2
+        if not fire:
+            return
         if self.gate and not self._wanted(4.0):
             return  # over music too, Whisper only runs on a spotter hit
         if self._spot_new >= DEVICE_SAMPLE_RATE * 1.5 and not self._stt_lock.locked() \
@@ -790,6 +902,7 @@ class Ears:
         if not wake or conf < WAKE_MIN_LOGPROB - 0.2 or time.monotonic() - self._last_wake_post < 8:
             return
         self._last_wake_post = time.monotonic()
+        self._spot_said = (time.monotonic(), text)
         self.spot_buf = array.array("h")
         # The window may cut the question off; a short tail means "just woke".
         if len(re.findall(r"[A-Za-z']+", question)) < 3:
@@ -837,6 +950,8 @@ class Ears:
                 w.setnchannels(1); w.setsampwidth(2); w.setframerate(DEVICE_SAMPLE_RATE); w.writeframes(pcm)
         if text:
             logger.info("ears: dance heard %r conf=%.2f", text[:80], conf)
+        if text and not is_dance_stop(text):
+            await self._dance_wake_feed(text, conf)
         if not text or not is_dance_stop(text) or time.monotonic() - self._dance_stop_sent <= 5:
             return
         self._dance_stop_sent = time.monotonic()
@@ -844,13 +959,65 @@ class Ears:
         await self._post({"event": "utterance", "text": text, "wake": False, "dance_stop": True,
                           "question": "", "conf": round(conf, 2), "ts": time.time()})
 
+    # -- "Hey Bacon, ..." while dancing ------------------------------------
+    # The dance listener only knew "stop": a command said mid-dance was heard
+    # and dropped ("Hey Bacon, show me a picture of the re-", 13 Dec 2026). Its
+    # windows overlap (3 s, every second), so the command is stitched together
+    # from them and sent once it ends a sentence, or after 3 s.
+
+    async def _dance_wake_feed(self, text: str, conf: float) -> None:
+        now = time.monotonic()
+        pend = getattr(self, "_dance_wake", None)
+        if pend is not None and (pend["posted"] or now - pend["first"] > 6):
+            pend = self._dance_wake = None
+        wake, question = split_wake_anywhere(text)
+        if wake and conf >= WAKE_MIN_LOGPROB - 0.2:
+            if pend is None:
+                pend = self._dance_wake = {"first": now, "q": question, "conf": conf, "posted": False}
+                asyncio.get_running_loop().call_later(3.0, lambda: asyncio.ensure_future(self._dance_wake_post(pend)))
+            elif len(question) > len(pend["q"]):
+                pend["q"] = question
+        elif pend is not None:
+            pend["q"] = stitch(pend["q"], text)
+        if pend is not None and sentence_done(pend["q"]):
+            await self._dance_wake_post(pend)
+
+    async def _dance_wake_post(self, pend: dict) -> None:
+        if pend["posted"]:
+            return
+        pend["posted"] = True
+        question = re.sub(r"\s*\S*-$", "", pend["q"]).strip()   # a word cut off at the window's end
+        logger.info("ears: wake while dancing: %r", question)
+        await self._post({"event": "utterance", "text": f"Hey Bacon, {question}".strip(" ,"), "wake": True,
+                          "question": question, "dance_wake": True, "music": True,
+                          "conf": round(pend["conf"], 2), "ts": time.time()})
+
     def _load_model(self) -> Any:
         if self._model is None:
+            import numpy as np
             from faster_whisper import WhisperModel
 
             t = time.monotonic()
-            self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8", cpu_threads=6)
-            logger.info("ears: loaded %s in %.1fs", self.model_name, time.monotonic() - t)
+            # On Apple Silicon the GPU (Metal) transcribes a command in about
+            # 0.3 s against 0.75 s on the CPU (13 Dec 2026). It is marked
+            # experimental, so any failure falls back to the CPU.
+            device = os.environ.get("STACKCHAN_EARS_DEVICE", "auto")
+            if device == "auto":
+                import platform
+
+                device = "mps" if platform.system() == "Darwin" and platform.machine() == "arm64" else "cpu"
+            self._model = None
+            if device == "mps":
+                try:
+                    self._model = WhisperModel(self.model_name, device="mps", compute_type="float16")
+                    self._model.transcribe(np.zeros(DEVICE_SAMPLE_RATE, dtype=np.float32), language="en", beam_size=1)
+                except Exception as exc:
+                    logger.warning("ears: GPU transcription unavailable (%s); using the CPU", exc)
+                    self._model, device = None, "cpu"
+            if self._model is None:
+                device = "cpu"
+                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8", cpu_threads=6)
+            logger.info("ears: loaded %s on %s in %.1fs", self.model_name, device, time.monotonic() - t)
         return self._model
 
     def _transcribe(self, pcm: bytes, vad: bool = True) -> tuple[str, float]:
@@ -873,20 +1040,30 @@ class Ears:
             vad_filter=vad,
             **({"hotwords": hot} if hot else {}),
             condition_on_previous_text=False,
-            **({} if vad else {"temperature": 0.0, "max_new_tokens": 32, "without_timestamps": True}),
+            # No temperature fallback, and no more words than the clip could
+            # hold: on room noise Whisper looped ("Carla, mia, carla, ...")
+            # and retried hotter, holding the ears for up to 41 s while a
+            # "Hey Bacon" waited (187 of 910 clips over 2 s, 10-13 Dec 2026).
+            temperature=0.0,
+            # Word times let the brain cut a command where another voice takes over.
+            **({"word_timestamps": True, "max_new_tokens": int(16 + 6 * len(audio) / DEVICE_SAMPLE_RATE)}
+               if vad else {"max_new_tokens": 32, "without_timestamps": True}),
             no_speech_threshold=0.6,
         )
         # How much of the clip the voice detector kept: room noise that
         # stretched the clip does not count against a short wake phrase.
         self._voiced_ms = int((getattr(info, "duration_after_vad", 0) or 0) * 1000) if vad else 0
-        parts, worst = [], 0.0
+        parts, worst, words = [], 0.0, []
         for seg in segments:
             # Over music Whisper flags real speech as "no speech"; the dance
             # and spotter paths (vad=False) rely on strict phrase matching.
             if vad and getattr(seg, "no_speech_prob", 0) >= 0.6:
                 continue
             parts.append(seg.text.strip())
+            words += [[round(float(w.start), 2), round(float(w.end), 2), w.word.strip()] for w in (getattr(seg, "words", None) or [])]
             worst = min(worst, getattr(seg, "avg_logprob", 0.0))
+        if vad:
+            self._words = words
         return " ".join(parts).strip(), worst
 
     async def _handle(self, pcm: bytes, speech_ms: int, spotted: bool | None = None) -> None:
@@ -895,6 +1072,7 @@ class Ears:
             text, conf = await asyncio.get_running_loop().run_in_executor(None, self._transcribe, pcm)
             took = time.monotonic() - t
             voiced_ms = self._voiced_ms
+            word_times = self._words
         if not text:
             return
         # A custom name is looked for at every sentence start: with a TV or
@@ -925,12 +1103,18 @@ class Ears:
             logger.info("ears: near-miss opening %r", " ".join(text.split()[:4]))
         if wake and time.monotonic() - self._last_wake_post < 8:
             return  # the music spotter already woke it for this phrase
+        if not wake and self.spotted_already(text):
+            # The same command, from the utterance the spotter jumped ahead of:
+            # posted again, it was answered twice ("Tokyo." "Still Tokyo.", 13 Dec 2026).
+            logger.info("ears: dropped the rest of a command the music spotter already sent")
+            return
         if wake:
             self._last_wake_post = time.monotonic()
         await self._post({
             "event": "utterance",
             "text": text,
             "clip": self._save_utterance(pcm),
+            "words": word_times,
             "music": music_on,
             "music_sure": self.music.sure(),
             "wake": wake,
@@ -943,6 +1127,15 @@ class Ears:
             # Already talking again while that was transcribed: the command may go on.
             self._last_start_post = time.monotonic()
             await self._post({"event": "speech_start", "ts": time.time()})
+
+    def spotted_already(self, text: str, within_s: float = 10.0) -> bool:
+        """Most of these words were in what the music spotter just sent."""
+        at, spot = getattr(self, "_spot_said", (0.0, ""))
+        if time.monotonic() - at > within_s or not spot:
+            return False
+        words = re.findall(r"[a-z']+", text.lower())
+        sent = set(re.findall(r"[a-z']+", spot.lower()))
+        return bool(words) and sum(w in sent for w in words) >= 0.6 * len(words)
 
     def _save_utterance(self, pcm: bytes) -> str:
         """Keep the last few utterances as WAVs so the brain can check whose

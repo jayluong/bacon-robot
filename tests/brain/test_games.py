@@ -204,3 +204,19 @@ class KeepPhotoWithoutCard(unittest.TestCase):
                 kept = asyncio.run(sdcard.keep_photo(call, "mcp", "us at the desk"))
             self.assertTrue(kept.endswith("-us-at-the-desk.jpg"), kept)
             self.assertEqual(Path(kept).read_bytes(), b"jpeg")
+
+
+class PictureRoute(unittest.TestCase):
+    """"Show me a picture of X" is handled by the brain, not the model."""
+
+    def test_requests(self):
+        for q, what in (("show me a picture of a red panda.", "a red panda"),
+                        ("Can you show me a photo of the Eiffel Tower?", "the Eiffel Tower"),
+                        ("find me pictures of cats", "cats")):
+            m = brain.PICTURE_ASK.match(q)
+            self.assertTrue(m, q)
+            self.assertEqual(m.group("what"), what)
+
+    def test_not_requests(self):
+        for q in ("show me what you see", "take a picture of us", "what does a picture of a cat look like"):
+            self.assertIsNone(brain.PICTURE_ASK.match(q), q)

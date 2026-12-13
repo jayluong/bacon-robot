@@ -8,7 +8,7 @@ Run: ~/.local/share/uv/tools/stackchan-mcp/bin/python -m unittest discover -s te
 
 import unittest
 
-from stackchan_mcp.ears import build_wake, custom_wake, is_dance_stop, split_wake, split_wake_anywhere
+from stackchan_mcp.ears import build_wake, custom_wake, is_dance_stop, sentence_done, split_wake, split_wake_anywhere, stitch
 
 # (what Whisper heard, the question that should be left over)
 WAKES = [
@@ -21,6 +21,9 @@ WAKES = [
     ("Hey, Big N, good morning", "good morning"),
     # "a" is Whisper's spelling of a swallowed "hey"; the name itself is intact
     ("A bacon, what's the weather?", "what's the weather?"),
+    # over a song through the robot's mic (13 Dec 2026)
+    ("Say, Baker, what is the capital of Japan?", "what is the capital of Japan?"),
+    ("Stay Bacon, play a video of a dog surfing.", "play a video of a dog surfing."),
 ]
 
 NOT_WAKES = [
@@ -33,6 +36,11 @@ NOT_WAKES = [
     # ordinary speech
     "I think the latest model uses fewer tokens",
     "okay so the meeting is at three",
+    "say bacon if you like bacon",
+    "Say, what time does the baker open?",
+    "The baker said hi",
+    "stay baking cookies with me",
+    "Say what you want",
 ]
 
 DANCE_STOPS = [
@@ -126,3 +134,17 @@ class CustomName(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WakeWhileDancing(unittest.TestCase):
+    """The dance listener's overlapping windows, as heard on 13 Dec 2026."""
+
+    def test_stitched_from_overlapping_windows(self):
+        q = split_wake_anywhere("Hey Bacon, show me a picture of the re-")[1]
+        self.assertFalse(sentence_done(q))
+        q = stitch(q, "bacon. Show me a picture of the red finger.")
+        self.assertEqual(q, "show me a picture of the red finger.")
+        self.assertTrue(sentence_done(q))
+
+    def test_unrelated_window_leaves_it_alone(self):
+        self.assertEqual(stitch("show me a picture", "Duh, duh, duh, duh"), "show me a picture")
