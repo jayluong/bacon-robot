@@ -557,6 +557,8 @@ def reflex_clip(delay: float) -> str:
 SLOT_SYMBOLS = ("bacon", "seven", "cherry", "lemon", "star", "diamond")
 SLOT_WEIGHTS = (2, 3, 5, 5, 4, 4)          # bacon is the rare one
 SLOT_START, SLOT_COST = 20, 1
+# Faster than this is not a reaction to the green light: nobody sees and taps that quickly.
+REFLEX_MIN_MS = 100
 SLOT_IDLE_S = float(os.environ.get("BACON_SLOT_IDLE_S", "300"))   # the machine closes itself after this long untouched
 SLOT_SPIN = {("touch", "tap"), ("touch", "stroke")}                  # a tap on the head pulls the lever
 SLOT_EXIT = {("screen", "tap"), ("screen", "hold")}                  # a tap on the face leaves the game
@@ -1074,13 +1076,13 @@ class Fun:
             if not isinstance(sent, (int, float)) and time.monotonic() - started >= delay:
                 break                 # no frame count to follow: go by the clock
             await asyncio.sleep(0.03)
-        if tap.done() and tap.result():
-            await b.call(mcp, "clear_leds")
-            await self.show(mcp, card("TOO SOON", bg=(60, 60, 60), name="reflex"), 3)
-            self.reflex_last = ("soon", 0, 0)
-            return "He tapped before the lights went green. Too soon! Tease him and offer another go."
-        await b.call(mcp, "set_all_leds", r=0, g=255, b=0)
+        # The clock starts when the screen is green, before the lights are sent: that
+        # call can take most of a second, and a quick tap during it came out as
+        # -695 ms (13 Dec 2026).
         go = time.monotonic()
+        if tap.done() and tap.result():
+            return await self._reflex_too_soon(mcp)
+        await b.call(mcp, "set_all_leds", r=0, g=255, b=0)
         log.info("reflex: green after %.1f s (planned %.1f)", go - started, delay)
         try:
             hit = await asyncio.wait_for(tap, 6.0)
@@ -1093,6 +1095,8 @@ class Fun:
             return "He never tapped. Six seconds went by. Tease him gently."
         ms = int((hit[1] - go) * 1000)
         log.info("reflex: %d ms", ms)
+        if ms < REFLEX_MIN_MS:
+            return await self._reflex_too_soon(mcp)   # pressed before he could have seen green
         state = self._state()
         best = state.get("reflex_best_ms")
         record = best is None or ms < best
@@ -1104,6 +1108,12 @@ class Fun:
         self.reflex_last = ("record" if record else "time", ms, best or ms)
         return (f"His reaction time was {ms} milliseconds" + (", a new record." if record else f". The record is {best}.")
                 + " (A touch is felt when the finger lifts, so about 300 is quick.) Say the number and react.")
+
+    async def _reflex_too_soon(self, mcp) -> str:
+        await self.brain.call(mcp, "clear_leds")
+        await self.show(mcp, card("TOO SOON", bg=(60, 60, 60), name="reflex"), 3)
+        self.reflex_last = ("soon", 0, 0)
+        return "He tapped before the lights went green. Too soon! Tease him and offer another go."
 
     async def eight_ball(self, mcp) -> str:
         """The screen becomes an eight ball; a shake turns it over to the answer."""

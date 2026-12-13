@@ -231,6 +231,20 @@ LINES = {
     "eight_none": ("calm", [
         ("", "No shake, no fortune. The spirits are shy."),
     ]),
+    "follow_on": ("happy", [
+        ("", "Following you. Walk slowly, I'm watching."),
+        ("", "Eyes on you. Go on, move."),
+    ]),
+    "follow_off": ("calm", [
+        ("", "Okay, I'll stop following."),
+        ("", "Eyes off. You're free."),
+    ]),
+    "follow_not": ("calm", [
+        ("", "I wasn't following anyone."),
+    ]),
+    "follow_cannot": ("sad", [
+        ("", "I can't follow right now. My vision needs a setup step."),
+    ]),
     "reflex_ready": ("excited", [
         ("", "Hands ready. Tap my head the moment I go green!"),
         ("", "Red means wait. Green means tap my head. Go fast!"),

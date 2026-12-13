@@ -264,6 +264,49 @@ class EarlyShake(unittest.TestCase):
         self.assertIsNone(tap)
 
 
+class Reflex(unittest.TestCase):
+    """The clock starts when the screen goes green, not after the lights are sent."""
+
+    def play(self, tap_during_lights_after_s):
+        async def go():
+            b = FakeBrain()
+            b.life = SimpleNamespace(hold=lambda s: None)
+            f = b.fun
+            real_call = b.call
+
+            async def call(mcp, name, **args):
+                if name == "video_state":
+                    return {"ok": True, "frames_sent": 10_000}       # the green frame is out at once
+                if name == "set_all_leds" and args.get("g") == 255:
+                    # The lights command is slow over Wi-Fi; the player taps while it is in flight.
+                    await asyncio.sleep(tap_during_lights_after_s)
+                    f.offer(("touch", "tap"))
+                    await asyncio.sleep(0.4)
+                return await real_call(mcp, name, **args)
+            b.call = call
+
+            async def show(*a, **k):
+                return True
+            f.show = show
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(fun, "STATE", Path(d) / "fun.json"), \
+                    mock.patch.object(fun, "reflex_clip", lambda delay: "clip.gif"), \
+                    mock.patch.object(fun.random, "uniform", return_value=0.01):
+                said = await f.reflex("mcp")
+            return said, f.reflex_last
+        return asyncio.run(go())
+
+    def test_tap_while_the_lights_are_sent_is_timed_from_green(self):
+        said, last = self.play(0.25)
+        self.assertEqual(last[0], "record")
+        self.assertGreaterEqual(last[1], 200)                 # about 250 ms, never negative
+        self.assertIn("milliseconds", said)
+
+    def test_impossibly_fast_tap_is_too_soon(self):
+        said, last = self.play(0.0)
+        self.assertEqual(last[0], "soon")
+        self.assertIn("Too soon", said)
+
+
 class Guard(unittest.TestCase):
     def brain(self, d):
         b = FakeBrain()

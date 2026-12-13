@@ -270,6 +270,11 @@ RESUME_S = float(os.environ.get("BACON_RESUME_S", "90"))
 # "tap my head to spin" and ended its turn without opening it (5 Dec 2026).
 SLOT_ASK = re.compile(r"(?i)\bslots?(\s+machines?)?\b|\bone[- ]armed bandit\b")
 EIGHT_ASK = re.compile(r"(?i)\b(magic\s+)?(8|eight)[- ]?ball\b")
+# "Follow me" / "stop following": the brain switches it, not the model. On Hermes
+# the model answered "Done." to "stop following me" without calling the tool,
+# and the head kept chasing faces (13 Dec 2026).
+FOLLOW_ASK = re.compile(r"(?i)^\W*(please\W+)?(follow|watch|track)\s+me\b|\bkeep (your )?eyes on me\b")
+UNFOLLOW_ASK = re.compile(r"(?i)\b(stop|quit|no more|don'?t keep)\s+(following|watching|tracking|looking at)(\s+me)?\b")
 REFLEX_ASK = re.compile(r"(?i)\breflex(es)?\b|\breaction[- ](time|game|test)\b")
 NOT_A_REQUEST = re.compile(r"(?i)\s*(what|how|why|who|when|where|which)\b")
 CONTINUE_GOOGLE = re.compile(r"(?i)\b(that|it|him|her|them|one|reply|draft|yes|yeah|sure|do it|go ahead|tomorrow|today|next)\b")
@@ -2282,6 +2287,19 @@ class Brain:
                     await self.express(mcp, "slot_already")
                 rounds[-1]["answer"] = "(slot machine)"
                 last_route = "slot"
+                break
+            follow_on = bool(FOLLOW_ASK.search(question)) and not UNFOLLOW_ASK.search(question)
+            if (follow_on or UNFOLLOW_ASK.search(question)) and len(question.split()) <= 8 \
+                    and not NOT_A_REQUEST.match(question):
+                rounds.append({"question": question, "route": "follow"})
+                was = self.life.following()
+                result = self.life.set_follow(follow_on)
+                if follow_on and not self.life.following():
+                    await self.express(mcp, "follow_cannot")
+                else:
+                    await self.express(mcp, "follow_on" if follow_on else ("follow_off" if was else "follow_not"))
+                rounds[-1]["answer"] = f"({result})"
+                last_route = "follow"
                 break
             if (REFLEX_ASK.search(question) and len(question.split()) <= 10 and not NOT_A_REQUEST.match(question)
                     and getattr(self, "fun", None) is not None):

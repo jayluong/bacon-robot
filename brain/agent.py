@@ -390,7 +390,9 @@ class Agent:
                 return _text("body unavailable")
             import sdcard
             path = await sdcard.keep_photo(brain.call, self.mcp, str(args.get("label", "")))
-            return _text(f"Kept: {path}" if path else "Could not keep a photo (no memory card, or the camera failed).")
+            if path and not Path(path).name.startswith("card-"):
+                return _text(f"Kept on his computer (you have no memory card, so not on you): {path}")
+            return _text(f"Kept: {path}" if path else "Could not keep a photo: the camera failed.")
 
         @tool("timer", "Start a countdown timer (a kitchen timer, a focus session). Your base lights show it running down and you call out at the end. minutes may be a fraction. label: what it is for. show (default true) puts a full-screen countdown on your screen, for the last ten minutes of a longer timer; false only if he asks for no countdown. minutes 0 cancels all timers. For a reminder at a clock time use set_reminder instead.",
               {"minutes": float, "label": str, "show": bool})

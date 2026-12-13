@@ -168,3 +168,39 @@ class Triggers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FollowRoute(unittest.TestCase):
+    """"Follow me" and "stop following" are switched by the brain, not the model."""
+
+    def test_requests(self):
+        for q in ("follow me", "Follow me.", "please follow me", "keep your eyes on me"):
+            self.assertTrue(brain.FOLLOW_ASK.search(q) and not brain.UNFOLLOW_ASK.search(q), q)
+        for q in ("stop following me", "Stop following.", "stop watching me", "quit tracking me"):
+            self.assertTrue(brain.UNFOLLOW_ASK.search(q), q)
+
+    def test_not_requests(self):
+        for q in ("I will follow up later", "can you follow the recipe", "stop it", "who do you follow on youtube"):
+            self.assertFalse(brain.FOLLOW_ASK.search(q) or brain.UNFOLLOW_ASK.search(q), q)
+
+
+class KeepPhotoWithoutCard(unittest.TestCase):
+    """A robot with no memory card still keeps the photo, on the computer."""
+
+    def test_falls_back_to_the_computer(self):
+        import sdcard
+        with tempfile.TemporaryDirectory() as d:
+            shot = Path(d) / "shot.jpg"
+            shot.write_bytes(b"jpeg")
+
+            async def call(mcp, tool, /, **args):           # like Brain.call: the tool name is positional-only
+                if tool == "sd":
+                    return {"ok": False, "error": "no card"}
+                if tool == "take_photo":
+                    return {"ok": True, "image_path": str(shot)}
+                return {"ok": True}
+            with mock.patch.object(sdcard, "PHOTOS", Path(d) / "photos"), \
+                    mock.patch.object(sdcard, "_sd", lambda call, mcp, **a: call(mcp, "sd", **a)):
+                kept = asyncio.run(sdcard.keep_photo(call, "mcp", "us at the desk"))
+            self.assertTrue(kept.endswith("-us-at-the-desk.jpg"), kept)
+            self.assertEqual(Path(kept).read_bytes(), b"jpeg")

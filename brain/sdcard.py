@@ -58,10 +58,18 @@ async def keep_photo(call, mcp, label: str = "") -> str:
     safe = "".join(c for c in label.lower().replace(" ", "-") if c.isalnum() or c == "-")[:30]
     name = f"keep-{stamp}" + (f"-{safe}" if safe else "")
     shot = await _sd(call, mcp, op="photo", name=name)
-    if not shot.get("ok"):
-        log.info("keep photo: %s", shot.get("error"))
+    if shot.get("ok"):
+        return await _bring_home(call, mcp, shot["path"])
+    # No card (a new robot has none): keep an ordinary photo on the computer instead.
+    log.info("keep photo: %s; keeping it on the computer", shot.get("error"))
+    photo = await call(mcp, "take_photo", question=label or "a photo to keep")
+    src = Path(photo.get("image_path") or "")
+    if not photo.get("image_path") or not src.is_file():
         return ""
-    return await _bring_home(call, mcp, shot["path"])
+    PHOTOS.mkdir(parents=True, exist_ok=True)
+    dest = PHOTOS / f"{name}.jpg"
+    shutil.copyfile(src, dest)
+    return str(dest)
 
 
 async def guard_burst(call, mcp, why: str, count: int = 3) -> list[str]:
