@@ -1,0 +1,48 @@
+{
+  "chip": "esp32s3",
+  "flash_args": [
+    "--flash_mode",
+    "dio",
+    "--flash_size",
+    "16MB",
+    "--flash_freq",
+    "80m"
+  ],
+  "fw_built": "Dec 12 2026 18:55:10",
+  "nvs": {
+    "offset": "0x9000",
+    "size": "0x4000"
+  },
+  "images": [
+    {
+      "file": "bootloader.bin",
+      "offset": "0x0",
+      "size": 16464,
+      "sha256": "277291cdbbf4d55c9574c29b191f129bd6de7fbe8b10df266d640eb21c6bb0c0"
+    },
+    {
+      "file": "partition-table.bin",
+      "offset": "0x8000",
+      "size": 3072,
+      "sha256": "db130796eafa3d7597610fac1c770406cf9b3b63621a52d2603a065795b0feeb"
+    },
+    {
+      "file": "ota_data_initial.bin",
+      "offset": "0xd000",
+      "size": 8192,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "file": "bacon-app.bin",
+      "offset": "0x20000",
+      "size": 4429264,
+      "sha256": "e94325867c3d358f23047526006ef456e6c582d08dc0d8c46e0a41d5c496229a"
+    },
+    {
+      "file": "assets.bin",
+      "offset": "0x8c0000",
+      "size": 4062930,
+      "sha256": "406b0083b7de0033ea76c026698064a2ade68afebca0a82836a021714fb3d08d"
+    }
+  ]
+}

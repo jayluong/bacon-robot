@@ -1,0 +1,15 @@
+.git
+.venv
+.env
+.env.*
+src
+profile
+logs
+photos
+videos
+**/__pycache__
+*.bin
+*.wav
+*.mp4
+sandbox
+test-audio

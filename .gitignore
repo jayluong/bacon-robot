@@ -1,0 +1,35 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+src/
+logs/
+brain/state/
+brain/memory.md
+brain/reminders.json
+brain/announced.json
+brain/last_dance.json
+brain/models/
+config/filming
+config/code_folders.json
+!config/code_folders.example.json
+models/*.npz
+models/wake_spotter.json
+avatar/frames/
+*.bin
+# The tested firmware images tools/setup.py flashes (no Wi-Fi or token inside).
+!firmware/*.bin
+# Full copies of a robot's flash taken before setup erases it: private.
+backups/
+*.wav
+*.mp3
+*.mp4
+*.mov
+*.pem
+*.key
+.DS_Store
+photos/
+profile/
+cache/
