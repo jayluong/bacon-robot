@@ -854,8 +854,8 @@ class Fun:
     def offer(self, kind: tuple) -> bool:
         """A robot event arrived. True when a game was waiting for it (and took it)."""
         self.seen_at[kind] = time.monotonic()
-        # While a game or act runs every motion and hand event is its own (the
-        # firefly is played by tipping him: no "Robot down!" halfway through).
+        # While a game or act runs every motion and hand event is its own (a
+        # finger at his camera mid-tickle is not a "someone's here" moment).
         if self.game_events is not None and (kind in BODY["anything"] or kind[0] in ("motion", "proximity")):
             self.game_events.put_nowait((kind, time.monotonic()))
             return True

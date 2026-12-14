@@ -2573,10 +2573,6 @@ class Brain:
             return "colour_back"
         if acts.TICKLE_ASK.search(question):
             return "tickle"
-        if acts.FIREFLY_ASK.search(question):
-            return "firefly"
-        if acts.CALIBRATE_ASK.search(question):
-            return "calibrate"
         return ""
 
     async def run_act(self, mcp: ClientSession, act: str) -> str:
@@ -2584,11 +2580,7 @@ class Brain:
             return await self.acts.steal_colour(mcp)
         if act == "colour_back":
             return "returned" if await self.acts.give_back(mcp) else "nothing"
-        if act == "tickle":
-            return f"{await self.acts.tickle(mcp)} sneezes"
-        if act == "calibrate":
-            return await self.acts.calibrate(mcp)
-        return f"{await self.acts.firefly(mcp)} caught"
+        return f"{await self.acts.tickle(mcp)} sneezes"
 
     async def stop_video(self) -> bool:
         """Stop the video if one is playing. True when it was."""

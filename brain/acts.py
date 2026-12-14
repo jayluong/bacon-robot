@@ -1,4 +1,4 @@
-"""Three live-demo acts that use Bacon's own senses, run by the brain itself
+"""Two live-demo acts that use Bacon's own senses, run by the brain itself
 (no model round trips once an act starts, so they keep pace with a room).
 
 Colour thief ("steal this colour", "colour thief")
@@ -13,23 +13,11 @@ Ticklish ("are you ticklish?")
     A finger right at his nose that then pulls away, or a full meter from
     strokes, makes him sneeze. Three sneezes and he has had enough.
 
-Catch the firefly ("let's catch a firefly")
-    A firefly is loose in his lights. Pick him up (or tip him on the desk) and
-    tilt him: it rolls like a marble on a tray, front to back along the two
-    light strips on top of his head and across from one strip to the other.
-    Hold it still on the gold light and he swallows it. Three to catch.
-
-Calibration ("calibrate your senses")
-    He talks the owner through it: tip him left, tip him forward, bring a
-    finger to the camera. Each step ends with a green flash and "Got it". The
-    readings are kept in the profile (state/acts.json) and used from then on.
-
 His twelve lights are two strips of six on the top edges of his head: 0 to 5
 on his left, front to back, and 6 to 11 on his right, back to front (checked
 on the robot 14 Dec 2026).
 
-A stolen colour carries over: the firefly glows in it, and a sneeze blows it
-out. Sounds come from ElevenLabs when a key is set (made once, then cached)
+A stolen colour carries over: a sneeze blows it out. Sounds come from ElevenLabs when a key is set (made once, then cached)
 and from simple synthesised ones otherwise.
 
 The robot reads its sensors through the same gate as speech, so the parts
@@ -64,8 +52,6 @@ COLOUR_ASK = re.compile(r"(?i)\bsteal\b.{0,25}\bcolou?rs?\b|\bcolou?r[- ]?thief\
 GIVE_BACK = re.compile(r"(?i)\b(give|spit|put|bring)\b.{0,25}\bback\b|\breturn\b.{0,20}\bcolou?r\b")
 TICKLE_ASK = re.compile(r"(?i)\bticklish\b|\btickl(e|ing)\b.{0,20}\b(you|bacon|your nose|him)\b"
                         r"|\b(let'?s|let me|can i|try to)\s+tickle\b")
-FIREFLY_ASK = re.compile(r"(?i)\bfire[- ]?fl(y|ies)\b")
-CALIBRATE_ASK = re.compile(r"(?i)\bcalibrat\w*\b|\btune (up )?your (senses|sensors)\b")
 STOP = re.compile(r"(?i)\b(stop|quit|enough|end the game|game over|i give up)\b")
 
 STOLEN_KEEP_S = 300          # a stolen colour is still "in him" for this long
@@ -333,142 +319,25 @@ def sneeze_spray(colour, frames: int = 5) -> list[list[list[int]]]:
     return out
 
 
-# -- calibration --------------------------------------------------------------
+# -- settings ----------------------------------------------------------------
 
 class Calibration:
-    """What the robot taught us about itself. side and forward are +1 or -1:
-    how the accelerometer's x axis and the head's "back" direction relate to
-    his left and his front. tickle_levels are proximity counts above resting
-    (curious, uneasy, about to sneeze)."""
+    """Settings the robot taught us. tickle_levels are proximity counts above
+    resting (curious, uneasy, sneeze), from BACON_TICKLE_LEVELS or the profile
+    (state/acts.json) when it has them."""
 
     def __init__(self) -> None:
-        self.side = -1 if os.environ.get("BACON_FIREFLY_SIDE", "1") == "-1" else 1
-        self.forward = -1 if os.environ.get("BACON_FIREFLY_FORWARD", "1") == "-1" else 1
         # Measured on the robot 14 Dec 2026, a finger coming in: 80, 150, 300, 425, 950 on the camera; 10 to 15
         # at rest. He sneezes at 80, where Jay's finger first lit the meter, well clear of the screen.
         self.tickle_levels = tuple(int(x) for x in os.environ.get("BACON_TICKLE_LEVELS", "15,40,80").split(","))
-        self.measured = False
         try:
             saved = json.loads(CALIBRATION.read_text())
-            self.side = 1 if saved.get("side", self.side) >= 0 else -1
-            self.forward = 1 if saved.get("forward", self.forward) >= 0 else -1
             if len(saved.get("tickle_levels", [])) == 3:
                 self.tickle_levels = tuple(int(x) for x in saved["tickle_levels"])
-            self.measured = True
         except FileNotFoundError:
             pass
         except Exception as exc:
-            log.warning("acts: calibration file unreadable (%r); using defaults", exc)
-
-    def save(self) -> None:
-        CALIBRATION.parent.mkdir(parents=True, exist_ok=True)
-        CALIBRATION.write_text(json.dumps({"side": self.side, "forward": self.forward,
-                                           "tickle_levels": list(self.tickle_levels),
-                                           "when": time.strftime("%Y-%m-%d %H:%M")}, indent=2))
-        self.measured = True
-
-
-def tickle_levels_from(peak: float) -> tuple[int, int, int]:
-    """Curious, uneasy and sneeze levels from the strongest reading of a finger at his nose."""
-    peak = max(300.0, peak)
-    return max(15, int(peak * 0.025)), max(40, int(peak * 0.06)), max(80, int(peak * 0.12))
-
-
-# -- firefly ------------------------------------------------------------------
-
-FIREFLY_ROUNDS = 3
-FIREFLY_ROUND_S = float(os.environ.get("BACON_FIREFLY_ROUND_S", "25"))
-FIREFLY_PULL_Y = 70.0        # rows/s^2 per g of forward tilt
-FIREFLY_PULL_X = 14.0        # strip widths/s^2 per g of sideways tilt
-FIREFLY_DAMP = 1.8           # 1/s
-FIREFLY_DEAD = 0.04          # tilt (g) too small to move it
-FIREFLY_BOUNCE = 0.3
-FIREFLY_CATCH_S = 0.5
-FIREFLY_GLOW = (150, 255, 40)
-TARGET = (255, 170, 0)
-
-
-def _unit(v):
-    n = math.sqrt(sum(c * c for c in v)) or 1.0
-    return [c / n for c in v]
-
-
-def _dot(a, b):
-    return sum(x * y for x, y in zip(a, b))
-
-
-def raw_tilt(g0, g) -> tuple[float, float]:
-    """(x part, forward part) of the change in gravity since g0, before the
-    calibration signs. The accelerometer is in the head, which the tilt servo
-    holds at an angle, so the change is taken against g0, the reading before
-    the tilt: x runs across his face whatever the head's pitch, and "back" is
-    the part of +y at right angles to g0 (raising the head moves gravity
-    toward +y: measured 14 Dec 2026, pitch 50 read y 0.65, z 0.76)."""
-    g0, g = _unit(g0), _unit(g)
-    d = [b - a for a, b in zip(g0, g)]
-    y = [0.0, 1.0, 0.0]
-    back = _unit([c - _dot(y, g0) * gc for c, gc in zip(y, g0)])
-    return d[0], -_dot(d, back)
-
-
-def tilt(g0, g, cal: Calibration) -> tuple[float, float]:
-    """(side, forward) tilt in g since g0: side > 0 when his left dips,
-    forward > 0 when his face dips."""
-    x, fwd = raw_tilt(g0, g)
-    return x * cal.side, fwd * cal.forward
-
-
-class Marble:
-    """The firefly: a marble on the tray of his head. x runs 0 (left strip) to
-    1 (right strip), y runs 0 (front row) to ROWS - 1 (back row)."""
-
-    def __init__(self, x: float = 0.0, y: float = 0.0) -> None:
-        self.x, self.y = x, y
-        self.vx = self.vy = 0.0
-
-    def step(self, side: float, forward: float, dt: float) -> None:
-        dt = max(0.0, min(0.25, dt))
-        on = math.hypot(side, forward) >= FIREFLY_DEAD
-        ax = (-FIREFLY_PULL_X * side if on else 0.0) - FIREFLY_DAMP * self.vx
-        ay = (-FIREFLY_PULL_Y * forward if on else 0.0) - FIREFLY_DAMP * self.vy
-        self.vx += ax * dt
-        self.vy += ay * dt
-        self.x += self.vx * dt
-        self.y += self.vy * dt
-        if not 0.0 <= self.x <= 1.0:
-            self.x = min(1.0, max(0.0, self.x))
-            self.vx = -self.vx * FIREFLY_BOUNCE
-        if not 0.0 <= self.y <= ROWS - 1:
-            self.y = min(ROWS - 1.0, max(0.0, self.y))
-            self.vy = -self.vy * FIREFLY_BOUNCE
-
-    def on(self, cell: tuple[int, int]) -> bool:
-        """Sitting still on this (strip, row): strip 0 is his left."""
-        col, row = cell
-        near_col = self.x < 0.3 if col == 0 else self.x > 0.7
-        return near_col and abs(self.y - row) < 0.6 and abs(self.vy) < 2.5 and abs(self.vx) < 0.6
-
-
-def marble_frame(m: Marble, target: tuple[int, int], colour, t: float) -> list[list[int]]:
-    pulse = 0.35 + 0.25 * math.sin(t * 5)
-    sides = [[list(OFF) for _ in range(ROWS)], [list(OFF) for _ in range(ROWS)]]
-    col, row = target
-    sides[col][row] = [int(c * pulse) for c in TARGET]
-    flicker = 0.85 + 0.15 * math.sin(t * 23)
-    lo = min(ROWS - 1, int(m.y))
-    frac = m.y - lo
-    for side, weight in ((0, 1.0 - m.x), (1, m.x)):
-        for r, share in ((lo, 1.0 - frac), (min(ROWS - 1, lo + 1), frac)):
-            k = weight * share * flicker
-            sides[side][r] = [min(255, int(a + c * k)) for a, c in zip(sides[side][r], colour)]
-    return strips(sides[0], sides[1])
-
-
-def next_target(m: Marble, rng=random) -> tuple[int, int]:
-    """A cell well away from the firefly: the other strip, or at least three rows off."""
-    here_col = 0 if m.x < 0.5 else 1
-    cells = [(c, r) for c in (0, 1) for r in range(ROWS) if c != here_col or abs(r - m.y) >= 3]
-    return rng.choice(cells)
+            log.warning("acts: settings file unreadable (%r); using defaults", exc)
 
 
 # -- the acts -----------------------------------------------------------------
@@ -548,17 +417,6 @@ class Acts:
         except Exception as exc:
             log.debug("acts sensors: %s", exc)
             return {}
-
-    async def gravity(self, mcp, n: int = 4) -> list[float] | None:
-        """The accelerometer averaged over a few readings, or None."""
-        got = []
-        for _ in range(n):
-            s = await self.sensors(mcp)
-            if "ax" in s:
-                got.append([float(s["ax"]), float(s["ay"]), float(s["az"])])
-        if not got:
-            return None
-        return [sum(g[i] for g in got) / len(got) for i in range(3)]
 
     async def look_ahead(self, mcp) -> None:
         pitch = int(os.environ.get("BACON_EYE_LEVEL", "50"))
@@ -820,182 +678,3 @@ class Acts:
         else:
             await self.line(mcp, f"tickle_sneeze_{min(n, TICKLE_SNEEZES)}")
         await self.face(mcp, None)
-
-    # -- firefly --
-
-    async def firefly(self, mcp) -> int:
-        """Returns how many fireflies were caught."""
-        b = self.brain
-        await self.begin(mcp, FIREFLY_ROUNDS * FIREFLY_ROUND_S + 30)
-        caught = 0
-        try:
-            first = await self.sensors(mcp)
-            if not first.get("imu", True) or "ax" not in first:
-                await self.line(mcp, "firefly_numb")
-                return 0
-            await self.look_ahead(mcp)
-            stolen = self.stolen_colour()
-            colour = stolen[0] if stolen else FIREFLY_GLOW
-            await self.line(mcp, "firefly_start_colour" if stolen else "firefly_start", colour=stolen[1] if stolen else "")
-            g0 = await self.gravity(mcp)        # level is however he rests when the game starts
-            marble = Marble(random.choice((0.0, 1.0)), random.uniform(0, ROWS - 1))
-            for round_no in range(1, FIREFLY_ROUNDS + 1):
-                target = next_target(marble)
-                won = await self._firefly_round(mcp, g0, marble, target, colour)
-                if won is None:
-                    break
-                if not won:
-                    await self.leds(mcp, rows_lit(0, OFF))
-                    await self.line(mcp, "firefly_escaped")
-                    break
-                caught += 1
-                await self.leds(mcp, [list(colour)] * LEDS)
-                await self.effect(mcp, "gulp", [{"shape": "open", "duration_ms": 250}, {"shape": "closed", "duration_ms": 300}])
-                await asyncio.sleep(0.3)
-                await self.leds(mcp, rows_lit(0, OFF))
-                if round_no < FIREFLY_ROUNDS:
-                    await self.face(mcp, "happy")
-                    await self.line(mcp, "firefly_caught", left=FIREFLY_ROUNDS - round_no)
-                    await self.face(mcp, None)
-                    marble.vx = marble.vy = 0.0
-            if caught == FIREFLY_ROUNDS:
-                b.fun.light_show("sparkle", 3)
-                await self.face(mcp, "happy")
-                await self.line(mcp, "firefly_won")
-            log.info("firefly: caught %d", caught)
-            return caught
-        finally:
-            await self.leds(mcp, rows_lit(0, OFF))
-            await self.face(mcp, None)
-            await self.end(mcp)
-
-    async def _firefly_round(self, mcp, g0, m: Marble, target: tuple[int, int], colour) -> bool | None:
-        """True caught, False ran out of time, None asked to stop."""
-        started = last = time.monotonic()
-        settled_since = 0.0
-        sending: asyncio.Task | None = None
-        log.info("firefly: target strip %s row %d", "left" if target[0] == 0 else "right", target[1])
-        while time.monotonic() - started < FIREFLY_ROUND_S:
-            if self.stopped():
-                return None
-            s = await self.sensors(mcp)
-            now = time.monotonic()
-            if "ax" in s and g0:
-                side, forward = tilt(g0, [float(s["ax"]), float(s["ay"]), float(s["az"])], self.cal)
-                m.step(side, forward, now - last)
-            else:
-                await asyncio.sleep(0.1)
-            last = now
-            if m.on(target):
-                settled_since = settled_since or now
-                if now - settled_since >= FIREFLY_CATCH_S:
-                    return True
-            else:
-                settled_since = 0.0
-            if sending is None or sending.done():      # never queue frames behind a slow one
-                sending = asyncio.create_task(self.leds(mcp, marble_frame(m, target, colour, now)))
-        return False
-
-    # -- calibration --
-
-    async def _wait_tilt(self, mcp, g0, want: float, hold_s: float, timeout_s: float) -> list[float] | None:
-        """Gravity once it has moved at least `want` g from g0 and stayed there hold_s."""
-        since, end = 0.0, time.monotonic() + timeout_s
-        while time.monotonic() < end:
-            s = await self.sensors(mcp)
-            if "ax" not in s:
-                await asyncio.sleep(0.2)
-                continue
-            g = [float(s["ax"]), float(s["ay"]), float(s["az"])]
-            moved = math.dist(_unit(g0), _unit(g))
-            if moved >= want:
-                since = since or time.monotonic()
-                if time.monotonic() - since >= hold_s:
-                    return g
-            else:
-                since = 0.0
-        return None
-
-    async def _wait_flat(self, mcp, g0, timeout_s: float = 15) -> bool:
-        since, end = 0.0, time.monotonic() + timeout_s
-        while time.monotonic() < end:
-            s = await self.sensors(mcp)
-            if "ax" in s and math.dist(_unit(g0), _unit([float(s["ax"]), float(s["ay"]), float(s["az"])])) < 0.06:
-                since = since or time.monotonic()
-                if time.monotonic() - since >= 0.8:
-                    return True
-            else:
-                since = 0.0
-        return False
-
-    async def _got_it(self, mcp, key: str = "calib_got") -> None:
-        await self.leds(mcp, [[0, 255, 60]] * LEDS)
-        await self.line(mcp, key)
-        await self.leds(mcp, rows_lit(0, OFF))
-
-    async def calibrate(self, mcp) -> str:
-        """Talk the owner through tipping him and touching his nose. Returns a summary."""
-        await self.begin(mcp, 180)
-        cal, done = self.cal, []
-        try:
-            await self.look_ahead(mcp)
-            await self.line(mcp, "calib_start")
-            g0 = await self.gravity(mcp, 6)
-            if g0 is None:
-                await self.line(mcp, "firefly_numb")
-                return "no accelerometer"
-            # 1. His left side down: which way x runs.
-            await self.leds(mcp, strips([(0, 80, 255)] * ROWS, [OFF] * ROWS))
-            await self.line(mcp, "calib_left")
-            g = await self._wait_tilt(mcp, g0, 0.2, 0.8, 25)
-            if g is not None and abs(raw_tilt(g0, g)[0]) > 0.12:
-                cal.side = 1 if raw_tilt(g0, g)[0] > 0 else -1
-                done.append(f"side {cal.side:+d}")
-                await self._got_it(mcp, "calib_got_flat")
-                await self._wait_flat(mcp, g0)
-            else:
-                await self.leds(mcp, rows_lit(0, OFF))
-                await self.line(mcp, "calib_missed")
-            # 2. Face down: which way "forward" runs.
-            await self.leds(mcp, rows_lit(2, (0, 80, 255)))
-            await self.line(mcp, "calib_forward")
-            g = await self._wait_tilt(mcp, g0, 0.2, 0.8, 25)
-            if g is not None and abs(raw_tilt(g0, g)[1]) > 0.12:
-                cal.forward = 1 if raw_tilt(g0, g)[1] > 0 else -1
-                done.append(f"forward {cal.forward:+d}")
-                await self._got_it(mcp, "calib_got_flat")
-                await self._wait_flat(mcp, g0)
-            else:
-                await self.leds(mcp, rows_lit(0, OFF))
-                await self.line(mcp, "calib_missed")
-            # 3. A finger at his nose: how strong a close finger reads.
-            await self.line(mcp, "calib_finger")
-            rest, peak, began, end = None, 0.0, 0.0, time.monotonic() + 25
-            while time.monotonic() < end:
-                s = await self.sensors(mcp)
-                if "proximity" not in s:
-                    await asyncio.sleep(0.2)
-                    continue
-                ps = float(s["proximity"])
-                rest = ps if rest is None else min(rest, ps)
-                level = ps - rest
-                peak = max(peak, level)
-                if level > 150 and not began:
-                    began = time.monotonic()
-                asyncio.create_task(self.leds(mcp, rows_lit(math.ceil(min(1.0, level / 1000) * ROWS - 1e-9), (255, 150, 0))))
-                if began and time.monotonic() - began > 2.0 and level < peak * 0.2:
-                    break                        # came close, stayed a moment, pulled away
-            if peak > 250:
-                cal.tickle_levels = tickle_levels_from(peak)
-                done.append(f"nose peak {peak:.0f} -> {list(cal.tickle_levels)}")
-                await self._got_it(mcp)
-            else:
-                await self.leds(mcp, rows_lit(0, OFF))
-                await self.line(mcp, "calib_missed")
-            cal.save()
-            log.info("calibration: %s", ", ".join(done) or "nothing measured")
-            await self.line(mcp, "calib_done" if len(done) == 3 else "calib_partial")
-            return ", ".join(done) or "nothing measured"
-        finally:
-            await self.leds(mcp, rows_lit(0, OFF))
-            await self.end(mcp)

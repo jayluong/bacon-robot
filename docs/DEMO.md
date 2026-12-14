@@ -111,12 +111,6 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
   sneezes: eyes squeezed shut, head lifting with each "ah... ah...", then on the "CHOO" his head snaps down and the
   lights burst (in the stolen colour, if he has one). Three sneezes and he quits in a huff. Strokes on his head
   tickle too. No need to touch the screen: red comes a few centimetres out.*
-- **"Hey Bacon, let's catch a firefly."** (accelerometer, lights)
-  *A glowing marble rolls along his two light strips as you tilt him; a firefly blinks somewhere on them. Roll the
-  marble onto it and hold it there to catch it. Three rounds. After a stolen colour, the firefly is that colour.*
-- **"Hey Bacon, calibrate your senses."**
-  *Run once on a new robot: he asks you to tip him left, then forward, then hold a finger to his camera, and says when
-  each step is done. Saved in `profile/state/acts.json`.*
 
 ## 9. Bonus (battery, light sensor)
 
