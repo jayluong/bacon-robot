@@ -280,6 +280,99 @@ LINES = {
     ]),
 }
 
+# The demo acts (acts.py): colour thief, ticklish, catch the firefly.
+LINES.update({
+    "colour_ready": ("excited", [
+        ("", "Ooh, colours! Hold it right up to my face."),
+        ("", "Hungry for colour. Hold it up close!"),
+    ]),
+    "colour_got": ("happy", [
+        ("satisfied", "Mmm. {colour}. Tastes like {flavour}."),
+        ("delighted", "Slurp! {colour}! Notes of {flavour}."),
+    ]),
+    "colour_none": ("confused", [
+        ("", "I can't taste a colour. Hold it closer!"),
+        ("", "That's too grey to eat. Something brighter?"),
+    ]),
+    "colour_camera": ("sad", [
+        ("", "My camera blinked. Try again?"),
+    ]),
+    "colour_returned": ("cheeky", [
+        ("smug", "Fine. Your {colour}. Slightly used."),
+        ("", "Here's your {colour} back. Mostly."),
+    ]),
+    "colour_nothing": ("confused", [
+        ("", "Give what back? My tummy's empty."),
+    ]),
+    "tickle_start": ("cheeky", [
+        ("smug", "Ticklish? Me? Never. Try my nose. Or my head."),
+        ("smug", "Not ticklish. Finger to my camera, I dare you."),
+    ]),
+    "tickle_bored": ("cheeky", [
+        ("smug", "See? Not ticklish. Told you."),
+    ]),
+    "tickle_sneeze_1": ("embarrassed", [
+        ("flustered", "Bless me. That was nothing."),
+        ("flustered", "Excuse me. Dust. Robot dust."),
+    ]),
+    "tickle_sneeze_2": ("embarrassed", [
+        ("annoyed", "Hey! My nose is a sensor, not a toy!"),
+    ]),
+    "tickle_sneeze_3": ("angry", [
+        ("exasperated", "Seriously?! I'm out."),
+    ]),
+    "tickle_sneeze_colour": ("embarrassed", [
+        ("sheepish", "Oops. There goes your {colour}."),
+    ]),
+    "firefly_start": ("excited", [
+        ("", "A firefly got in my lights! Tilt me to catch it."),
+        ("", "Firefly loose! Tip me so it rolls to the gold light."),
+    ]),
+    "firefly_start_colour": ("excited", [
+        ("", "Your {colour} became a firefly! Tilt me to catch it."),
+    ]),
+    "firefly_caught": ("happy", [
+        ("", "Gulp! Got one. {left} to go."),
+        ("", "Yum. {left} more!"),
+    ]),
+    "firefly_won": ("proud", [
+        ("", "All caught! Glowing from the inside."),
+    ]),
+    "firefly_escaped": ("sad", [
+        ("", "It got away. Fireflies are slippery."),
+    ]),
+    "calib_start": ("curious", [
+        ("", "Let's tune my senses. Leave me flat for a second."),
+    ]),
+    "calib_left": ("curious", [
+        ("", "Tip me so the blue lights go down. Hold it."),
+    ]),
+    "calib_forward": ("curious", [
+        ("", "Now tip me forward, face down. Hold it."),
+    ]),
+    "calib_finger": ("curious", [
+        ("", "Last one. Finger to my camera, hold, then away."),
+    ]),
+    "calib_got_flat": ("happy", [
+        ("", "Got it. Now set me flat again."),
+    ]),
+    "calib_got": ("happy", [
+        ("", "Got it."),
+    ]),
+    "calib_missed": ("confused", [
+        ("", "I didn't feel that one. Skipping it."),
+    ]),
+    "calib_done": ("proud", [
+        ("", "All tuned. My senses thank you."),
+    ]),
+    "calib_partial": ("calm", [
+        ("", "Done. I missed a step; ask me to calibrate again."),
+    ]),
+    "firefly_numb": ("sad", [
+        ("", "My balance sensor's off. No fireflies today."),
+    ]),
+})
+
 # Sentry mode (fun.Fun.guard): mock-stern, but still Bacon.
 GUARD = {
     "face": ("I see you. Smile for the evidence.", "Intruder alert! Bacon is watching.",

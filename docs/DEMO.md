@@ -102,6 +102,21 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
   *He says he's composing, thinks for about ten seconds (purple ring), then sings a brand new thirty-second song and
   dances on its beat: a new head figure every eight steps, and the ring changes show with each one (spinning rainbow,
   flashes, two halves swapping colours, a comet, sparkles). Tap his head to stop. The song is kept in `profile/songs/`.*
+- **"Hey Bacon, steal a colour."** (camera, lights)
+  *Hold something bright in front of him. His lights count down, he takes a photo, slurps the main colour out of it,
+  and his head-light strips fill with it: "Mmm. Red. Tastes like strawberry jam." He keeps glowing it for a while.
+  "Give it back" makes him spit it out.*
+- **"Hey Bacon, are you ticklish?"** (proximity sensor at the camera, head touch)
+  *He swears he isn't. Bring a finger toward his camera: the lights go green, amber, red. At red, pull away and he
+  sneezes: eyes squeezed shut, head lifting with each "ah... ah...", then on the "CHOO" his head snaps down and the
+  lights burst (in the stolen colour, if he has one). Three sneezes and he quits in a huff. Strokes on his head
+  tickle too. No need to touch the screen: red comes a few centimetres out.*
+- **"Hey Bacon, let's catch a firefly."** (accelerometer, lights)
+  *A glowing marble rolls along his two light strips as you tilt him; a firefly blinks somewhere on them. Roll the
+  marble onto it and hold it there to catch it. Three rounds. After a stolen colour, the firefly is that colour.*
+- **"Hey Bacon, calibrate your senses."**
+  *Run once on a new robot: he asks you to tip him left, then forward, then hold a finger to his camera, and says when
+  each step is done. Saved in `profile/state/acts.json`.*
 
 ## 9. Bonus (battery, light sensor)
 

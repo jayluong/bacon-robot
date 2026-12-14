@@ -35,6 +35,7 @@ from aiohttp import web
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
+import acts
 import flattery
 import fun
 import games
@@ -451,6 +452,7 @@ class Brain:
         self.last_dance_end = time.monotonic() - ago
         self.senses = senses.Senses(self)
         self.fun = fun.Fun(self)
+        self.acts = acts.Acts(self)
         # One persistent agent with every tool (agent.py); the old routes
         # below stay as the fallback if it fails.
         self.agent = None
@@ -2374,6 +2376,14 @@ class Brain:
                 rounds[-1]["answer"] = f"(reflex {how} {ms} ms)"
                 last_route = "reflex"
                 break
+            act = self.act_route(question)
+            if act:
+                # The demo acts (acts.py) run on the brain, like the games above:
+                # their sensor loops cannot wait on the model.
+                rounds.append({"question": question, "route": act})
+                rounds[-1]["answer"] = f"({act}: {await self.run_act(mcp, act)})"
+                last_route = act
+                break
             if EIGHT_ASK.search(question) and getattr(self, "fun", None) is not None and not re.match(
                     r"(?i)\s*(what|how|who)\b.*\b(is|are|does|works?)\b.*(8|eight)[- ]?ball\W*$", question):
                 # Same reason as the slot machine: the model said "shake me" and
@@ -2552,6 +2562,33 @@ class Brain:
             log.info("video %r: %s", title[:60], "playing" if r.get("ok") else str(r)[:160])
         except Exception as exc:
             log.warning("video failed: %s", exc)
+
+    def act_route(self, question: str) -> str:
+        """Which demo act (acts.py) this asks for, or ""."""
+        if getattr(self, "acts", None) is None or len(question.split()) > 14 or NOT_A_REQUEST.match(question):
+            return ""
+        if acts.COLOUR_ASK.search(question):
+            return "colour_thief"
+        if acts.GIVE_BACK.search(question) and self.acts.stolen_colour():
+            return "colour_back"
+        if acts.TICKLE_ASK.search(question):
+            return "tickle"
+        if acts.FIREFLY_ASK.search(question):
+            return "firefly"
+        if acts.CALIBRATE_ASK.search(question):
+            return "calibrate"
+        return ""
+
+    async def run_act(self, mcp: ClientSession, act: str) -> str:
+        if act == "colour_thief":
+            return await self.acts.steal_colour(mcp)
+        if act == "colour_back":
+            return "returned" if await self.acts.give_back(mcp) else "nothing"
+        if act == "tickle":
+            return f"{await self.acts.tickle(mcp)} sneezes"
+        if act == "calibrate":
+            return await self.acts.calibrate(mcp)
+        return f"{await self.acts.firefly(mcp)} caught"
 
     async def stop_video(self) -> bool:
         """Stop the video if one is playing. True when it was."""
@@ -2836,6 +2873,8 @@ def main() -> None:
             if voice.SESSION_LOCK or brain.voice.enrolled:
                 asyncio.create_task(asyncio.to_thread(brain.voice.warm))  # the voice model takes seconds to load
             asyncio.create_task(brain.agent.keep_warm())
+        if sounds.enabled():
+            asyncio.create_task(asyncio.to_thread(acts.warm_sounds))   # made once, then cached on disk
 
         async def normal_face() -> None:
             # Never leave the party face on after a crash or restart mid-dance,
