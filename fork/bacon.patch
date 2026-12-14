@@ -13654,10 +13654,10 @@ index 0000000..d5e5857
 +    app.router.add_post("/sd_in/{kind}/{name}", handle_in)
 diff --git a/gateway/stackchan_mcp/speaker.py b/gateway/stackchan_mcp/speaker.py
 new file mode 100644
-index 0000000..c8216bf
+index 0000000..5d0540b
 --- /dev/null
 +++ b/gateway/stackchan_mcp/speaker.py
-@@ -0,0 +1,364 @@
+@@ -0,0 +1,366 @@
 +"""Speech queue for Bacon: say sentences as they are written.
 +
 +``say`` synthesises a whole reply, then plays it, and every call waits its
@@ -13944,8 +13944,10 @@ index 0000000..c8216bf
 +
 +    async def _play_session(self) -> str | None:
 +        faces: list[str] = []
++        gen = self.gen
 +        async with blink_paused(self.gateway):
-+            result = await orchestrator.send_pcm_stream(self.gateway, self._pcm(faces), source_label="speaker")
++            result = await orchestrator.send_pcm_stream(self.gateway, self._pcm(faces), source_label="speaker",
++                                                        cut=lambda: self.gen != gen)
 +        logger.info("speaker: session done frames=%s duration_ms=%s", result.get("frame_count"), result.get("duration_ms"))
 +        return faces[-1] if faces else None
 +
@@ -15585,7 +15587,7 @@ index 0000000..fb62256
 +            return pcm
 +        raise RuntimeError("no voice answered: " + "; ".join(problems or ["all voices are being skipped"]))
 diff --git a/gateway/stackchan_mcp/tts/orchestrator.py b/gateway/stackchan_mcp/tts/orchestrator.py
-index 4c8eee0..5628665 100644
+index 4c8eee0..425ecb1 100644
 --- a/gateway/stackchan_mcp/tts/orchestrator.py
 +++ b/gateway/stackchan_mcp/tts/orchestrator.py
 @@ -17,6 +17,7 @@ synthesising audio with no destination.
@@ -15676,7 +15678,22 @@ index 4c8eee0..5628665 100644
              try:
                  await gateway.esp32.send_tts_state("stop")
              except ConnectionError:
-@@ -758,22 +793,18 @@ async def send_pcm_stream(
+@@ -620,9 +655,14 @@ async def send_pcm_stream(
+     *,
+     source_rate: int = DEVICE_SAMPLE_RATE,
+     source_label: str = "stream",
++    cut: Callable[[], bool] | None = None,
+ ) -> dict[str, Any]:
+     """Encode and push PCM as it arrives from an async iterator.
+ 
++    Bacon: ``cut`` says the stream ended because speech was stopped; then
++    "stop" goes out at once (it drops what the robot still has queued)
++    instead of waiting for the lead to play out.
++
+     Where :func:`send_pcm_audio` buffers all PCM before encoding,
+     ``send_pcm_stream`` accepts an :class:`~collections.abc.AsyncIterator`
+     of PCM byte chunks and starts pushing Opus frames to the device as
+@@ -758,22 +798,18 @@ async def send_pcm_stream(
          # audio. The streaming use cases this helper is designed for
          # (HTTP chunked uploads, real-time TTS synthesis jitter)
          # routinely produce such pauses.
@@ -15706,7 +15723,7 @@ index 4c8eee0..5628665 100644
  
          try:
              async for chunk in pcm_chunks:
-@@ -781,6 +812,17 @@ async def send_pcm_stream(
+@@ -781,6 +817,17 @@ async def send_pcm_stream(
                      # Empty chunk = heartbeat / cancellation tick; keep
                      # the loop alive without advancing the audio.
                      continue
@@ -15724,7 +15741,7 @@ index 4c8eee0..5628665 100644
  
                  # Accumulate raw source-rate bytes. Resampling per chunk
                  # used to live here but produced two bugs noted in PR
-@@ -819,7 +861,7 @@ async def send_pcm_stream(
+@@ -819,7 +866,7 @@ async def send_pcm_stream(
                          pcm_frame = src_frame
                      try:
                          opus_frame = encoder.encode(
@@ -15733,7 +15750,7 @@ index 4c8eee0..5628665 100644
                          )
                      except Exception as exc:
                          raise RuntimeError(
-@@ -864,7 +906,7 @@ async def send_pcm_stream(
+@@ -864,7 +911,7 @@ async def send_pcm_stream(
                          tail = tail_src
                      try:
                          opus_frame = encoder.encode(
@@ -15742,7 +15759,7 @@ index 4c8eee0..5628665 100644
                          )
                      except Exception as exc:
                          raise RuntimeError(
-@@ -872,6 +914,16 @@ async def send_pcm_stream(
+@@ -872,6 +919,18 @@ async def send_pcm_stream(
                          ) from exc
                      await _push(opus_frame)
          finally:
@@ -15751,8 +15768,10 @@ index 4c8eee0..5628665 100644
 +            # at once, which cut the end off every answer. Let it play out.
 +            try:
 +                left = next_send_time + SEND_LEAD_S - loop.time()
-+                # (not when cut short by an interruption: sys.exc_info is set then)
-+                if sent and push_error is None and left > 0 and sys.exc_info()[0] is None:
++                # (not when cut short by an interruption: sys.exc_info is set then,
++                # or by the speaker's stop: cut() says so)
++                if (sent and push_error is None and left > 0 and sys.exc_info()[0] is None
++                        and not (cut is not None and cut())):
 +                    await asyncio.sleep(min(left, SEND_LEAD_S) + 0.12)
 +            except Exception:
 +                pass

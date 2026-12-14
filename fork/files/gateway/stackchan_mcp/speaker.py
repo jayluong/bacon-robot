@@ -284,8 +284,10 @@ class Speaker:
 
     async def _play_session(self) -> str | None:
         faces: list[str] = []
+        gen = self.gen
         async with blink_paused(self.gateway):
-            result = await orchestrator.send_pcm_stream(self.gateway, self._pcm(faces), source_label="speaker")
+            result = await orchestrator.send_pcm_stream(self.gateway, self._pcm(faces), source_label="speaker",
+                                                        cut=lambda: self.gen != gen)
         logger.info("speaker: session done frames=%s duration_ms=%s", result.get("frame_count"), result.get("duration_ms"))
         return faces[-1] if faces else None
 

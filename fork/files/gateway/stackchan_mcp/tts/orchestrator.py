@@ -655,8 +655,13 @@ async def send_pcm_stream(
     *,
     source_rate: int = DEVICE_SAMPLE_RATE,
     source_label: str = "stream",
+    cut: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Encode and push PCM as it arrives from an async iterator.
+
+    Bacon: ``cut`` says the stream ended because speech was stopped; then
+    "stop" goes out at once (it drops what the robot still has queued)
+    instead of waiting for the lead to play out.
 
     Where :func:`send_pcm_audio` buffers all PCM before encoding,
     ``send_pcm_stream`` accepts an :class:`~collections.abc.AsyncIterator`
@@ -919,8 +924,10 @@ async def send_pcm_stream(
             # at once, which cut the end off every answer. Let it play out.
             try:
                 left = next_send_time + SEND_LEAD_S - loop.time()
-                # (not when cut short by an interruption: sys.exc_info is set then)
-                if sent and push_error is None and left > 0 and sys.exc_info()[0] is None:
+                # (not when cut short by an interruption: sys.exc_info is set then,
+                # or by the speaker's stop: cut() says so)
+                if (sent and push_error is None and left > 0 and sys.exc_info()[0] is None
+                        and not (cut is not None and cut())):
                     await asyncio.sleep(min(left, SEND_LEAD_S) + 0.12)
             except Exception:
                 pass
