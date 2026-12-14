@@ -6,7 +6,12 @@ Serves the image on this computer's LAN address, asks the robot (through the
 running gateway's firmware_update tool) to download it into its spare app
 slot and reboot, then waits for it to come back. Wi-Fi and gateway settings
 are kept. If the new image fails to start, the bootloader returns to the
-previous one.
+previous one, so a reboot alone does not mean it worked: the robot's fw_built
+afterwards must be the build stamp found in the image that was sent.
+
+Exit status: 0 the robot runs the image sent, 1 it does not (or never came
+back), 2 it rebooted but which image it runs cannot be told (the image has no
+build stamp, or the same one as the firmware it replaced).
 
 Build the image first, from src/firmware:
 
@@ -31,6 +36,8 @@ from pathlib import Path
 from dotenv import dotenv_values
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
+
+from package_firmware import built_at  # the fw_built stamp inside an app image (tools/ is on the path)
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = 8790
@@ -64,6 +71,30 @@ async def call(token: str, tool: str, args: dict, timeout: float = 12) -> dict:
         return {"error": repr(exc)}
 
 
+def outcome(before: str, now: str, sent: str) -> tuple[int, str]:
+    """After the robot has rebooted: is it running the image that was sent?
+
+    before and now are the fw_built the robot reported before the update and
+    after its reboot; sent is the stamp found in the image. A new image that
+    fails its first boot is rolled back by the bootloader, and the robot comes
+    back rebooted but on the old firmware (14 Dec 2026: that used to be
+    reported as a success). fw_built is the __DATE__ __TIME__ of the board
+    file, the only build identity the robot reports through the gateway."""
+    if not sent:
+        return 2, (f"robot rebooted and reports firmware built {now or 'unknown'}, but the image sent has no "
+                   "build stamp, so whether it installed cannot be told")
+    if sent == before:
+        return 2, (f"robot rebooted and reports firmware built {now or 'unknown'}, but the image sent has the "
+                   "same build stamp as the old firmware, so whether it installed or rolled back cannot be told")
+    if now == sent:
+        return 0, f"robot back and running the image sent (built {now})"
+    if now == before:
+        return 1, (f"robot rebooted but still runs the old firmware (built {before or 'unknown'}): the new image "
+                   f"(built {sent}) did not start and the bootloader went back to the old one")
+    return 1, (f"robot rebooted into firmware built {now or 'unknown'}, which is neither the image sent "
+               f"(built {sent}) nor the old firmware (built {before or 'unknown'})")
+
+
 async def main() -> int:
     image = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "src/firmware/build/xiaozhi.bin").resolve()
     if not image.is_file():
@@ -82,7 +113,13 @@ async def main() -> int:
     ip = lan_address()
     server = http.server.ThreadingHTTPServer((ip, PORT), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"sending {image.name} ({image.stat().st_size} bytes); was built {before.get('fw_built', 'unknown')}")
+    sent = built_at(image.read_bytes())
+    was = before.get("fw_built", "")
+    print(f"sending {image.name} ({image.stat().st_size} bytes, built {sent or 'unknown'}); was built {was or 'unknown'}")
+    if not sent:
+        print("  note: no build stamp found in the image; the robot's reboot cannot be checked against it")
+    elif sent == was:
+        print("  note: the robot already reports this build stamp; a rollback would look the same as success")
     await call(token, "firmware_update", {"url": f"http://{ip}:{PORT}/{image.name}"})  # times out: the robot is busy downloading
     gone, started = False, time.monotonic()
     try:
@@ -92,8 +129,9 @@ async def main() -> int:
             if "uptime_s" not in now:
                 gone = True
             elif now["uptime_s"] < before["uptime_s"]:
-                print(f"robot back after {time.monotonic() - started:.0f} s; now built {now.get('fw_built', 'unknown')}")
-                return 0
+                code, verdict = outcome(was, now.get("fw_built", ""), sent)
+                print(f"after {time.monotonic() - started:.0f} s: {verdict}")
+                return code
             elif gone:
                 # Reconnected without rebooting: the download failed and the
                 # old firmware is still running.

@@ -111,6 +111,56 @@ class Announce(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.turns, [])
 
 
+class RemindersAndTimers(unittest.IsolatedAsyncioTestCase):
+    """Astra review, 14 Dec 2026: reminders left the file before they were
+    said, and a second "Time's up!" within ten minutes was dropped."""
+
+    async def asyncSetUp(self):
+        import json
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.file = Path(self.tmp.name) / "reminders.json"
+        patcher = mock.patch.object(skills, "REMINDERS_FILE", self.file)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        past = (dt.datetime.now(skills.TZ) - dt.timedelta(minutes=1)).isoformat()
+        self.file.write_text(json.dumps([{"due": past, "message": "call mum"}]))
+        self.brain = brain.Brain()
+        self.busy = True
+        self.turns = []
+        self.brain.start_turn = lambda wake: (not self.busy and (self.turns.append(wake) or True))
+
+    def on_file(self):
+        import json
+        return json.loads(self.file.read_text())
+
+    async def test_reminder_stays_on_file_until_said(self):
+        self.brain.queue_reminders()
+        self.brain.queue_reminders()                       # the next scheduler tick: not queued twice
+        self.assertEqual(len(self.brain.announcements), 1)
+        self.brain.say_announcements()                     # robot busy: not said yet
+        self.assertEqual(len(self.on_file()), 1)
+        self.busy = False
+        self.brain.say_announcements()
+        self.assertIn("call mum", self.turns[0]["say"])
+        self.assertEqual(self.on_file(), [])
+
+    async def test_a_full_queue_does_not_lose_the_reminder(self):
+        for i in range(20):
+            self.brain.announce(f"Line {i}.", urgent=True)
+        self.brain.queue_reminders()
+        self.assertEqual(len(self.on_file()), 1)           # turned away, still on file for the next tick
+        self.brain.announcements.clear()
+        self.brain.queue_reminders()
+        self.assertEqual(len(self.brain.announcements), 1)
+
+    async def test_two_timers_both_go_off(self):
+        self.assertTrue(self.brain.announce("Time's up!", urgent=True, source="timer", repeat_ok=True))
+        self.assertTrue(self.brain.announce("Time's up!", urgent=True, source="timer", repeat_ok=True))
+        self.assertEqual(len(self.brain.announcements), 2)
+
+
 class CodeRuns(unittest.TestCase):
     def test_only_listed_folders(self):
         with mock.patch.object(code_tasks, "folders", lambda: {"sandbox": Path("/tmp")}):

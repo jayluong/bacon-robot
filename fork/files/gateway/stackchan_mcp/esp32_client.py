@@ -93,6 +93,28 @@ def _format_elapsed_s(started_at: float | None, now: float) -> str:
     return f"{now - started_at:.3f}"
 
 
+# Bacon: one gateway, one robot. A second robot that says hello while the
+# first is still talking used to take the gateway over silently, and the
+# first one's socket was never closed, so it sat "connected" to nobody and
+# never came back (14 Dec 2026: an old robot left on in the next room took
+# over mid-demo). Now a live robot keeps the gateway; a newcomer only gets it
+# once the current one has been quiet this long (the robot sends audio or
+# events constantly, so quiet means gone). STACKCHAN_ROBOT_ID pins the
+# gateway to one robot's Device-Id (its MAC) for good.
+ROBOT_STICKY_S = float(os.getenv("STACKCHAN_ROBOT_STICKY_S", "20"))
+ROBOT_ID = os.getenv("STACKCHAN_ROBOT_ID", "").strip().lower()
+
+
+def refuse_reason(current: "ESP32Connection | None", device_id: str, now: float) -> str:
+    """Why a robot saying hello may not have the gateway ("" when it may)."""
+    if ROBOT_ID and device_id.lower() != ROBOT_ID:
+        return f"this gateway belongs to robot {ROBOT_ID}"
+    if (current is not None and current.connected and current.device_id.lower() != device_id.lower()
+            and now - current.last_rx < ROBOT_STICKY_S):
+        return f"robot {current.device_id} is connected"
+    return ""
+
+
 def _monotonic() -> float:
     """Return monotonic time for connection observability."""
     return time.monotonic()
@@ -178,6 +200,7 @@ class ESP32Connection:
         # payload). v2/v3 add a BinaryProtocol header that this gateway
         # does not yet wrap — see Issue follow-up to #70.
         self.protocol_version: int = 1
+        self.last_rx = time.monotonic()  # Bacon: when the robot last sent anything
 
     @property
     def connected(self) -> bool:
@@ -478,6 +501,14 @@ class ESP32Connection:
                 message["talk_over"] = True
         await self._ws_send(json.dumps(message))
 
+    async def close(self) -> None:
+        """Bacon: drop the socket too, so the robot notices and reconnects
+        (disconnect() alone left it talking to nobody)."""
+        try:
+            await asyncio.wait_for(self._ws.close(code=1012, reason="replaced"), timeout=3)
+        except Exception:
+            pass
+
     def disconnect(self) -> None:
         """the owner connection as disconnected."""
         self._connected = False
@@ -693,6 +724,7 @@ class ESP32Manager:
         try:
             async for message in ws:
                 last_frame_received_at = _monotonic()
+                connection.last_rx = time.monotonic()
                 if isinstance(message, bytes):
                     # Binary = audio frame. Forward to the audio_stream
                     # module which buffers it for STT capture (Issue
@@ -741,15 +773,21 @@ class ESP32Manager:
                             connection.protocol_version,
                         )
 
-                    # Send hello response
-                    resp = HelloResponse(session_id=session_id)
-                    await ws.send(resp.model_dump_json())
-
-                    # Register connection
+                    # Register connection (Bacon: unless another robot holds the gateway)
                     async with self._lock:
-                        if self._connection and self._connection.connected:
-                            logger.warning("Replacing existing ESP32 connection")
-                            self._connection.disconnect()
+                        why = refuse_reason(self._connection, device_id, time.monotonic())
+                        if why:
+                            logger.warning("Refusing robot %s: %s", device_id, why)
+                            await ws.close(code=1008, reason=why[:120])
+                            return
+                        # Send hello response
+                        resp = HelloResponse(session_id=session_id)
+                        await ws.send(resp.model_dump_json())
+                        old = self._connection
+                        if old and old.connected:
+                            logger.warning("Replacing ESP32 connection %s with %s", old.device_id, device_id)
+                            old.disconnect()
+                            asyncio.create_task(old.close())
                         self._connection = connection
 
                     # Start initialization as a separate task so the read loop

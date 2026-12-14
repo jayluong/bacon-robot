@@ -380,6 +380,49 @@ def format_history(rounds: list[dict]) -> str:
 
 
 class Brain:
+    # A video (clip, picture, card, clock) holds the screen. The flag ends
+    # three ways: a stop, the end the brain watches for, or its own expiry.
+    # It used to end only on a stop, so after the swipe clock played out by
+    # itself the next chat ended after one reply ("the video has the screen")
+    # and pick-up reactions stayed muted (Astra review, 14 Dec 2026).
+    @property
+    def video_on(self) -> bool:
+        return getattr(self, "_video_flag", False) and time.monotonic() < getattr(self, "_video_until", 0.0)
+
+    @video_on.setter
+    def video_on(self, on: bool) -> None:
+        self._video_flag = bool(on)
+        self._video_gen = getattr(self, "_video_gen", 0) + 1
+        self._video_until = time.monotonic() + VIDEO_S + 15 if on else 0.0
+
+    def video_for(self, seconds: float) -> int:
+        """The video that just started lasts at most this long. Returns its
+        number, for video_ended."""
+        if self.video_on:
+            self._video_until = time.monotonic() + seconds + 3
+        return getattr(self, "_video_gen", 0)
+
+    def video_ended(self, gen: int) -> None:
+        """The video numbered gen has left the screen (a newer one is untouched)."""
+        if gen == getattr(self, "_video_gen", 0):
+            self._video_flag = False
+
+    async def watch_video(self, gen: int, seconds: float) -> None:
+        """Clear the flag when the robot says the video is over."""
+        end = time.monotonic() + seconds + 10
+        try:
+            await asyncio.sleep(2.0)
+            while time.monotonic() < end and gen == self._video_gen:
+                playing = await self.with_robot(lambda mcp: self.call(mcp, "video_state"))
+                if not playing.get("playing"):
+                    break
+                await asyncio.sleep(1.5)
+            self.video_ended(gen)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.debug("video watch: %s", exc)
+
     def __init__(self) -> None:
         self.busy = asyncio.Lock()
         # True from the moment a conversation is scheduled until it holds
@@ -425,6 +468,7 @@ class Brain:
         self.picture_until = 0.0  # a shown picture stays on screen at least until then
         # Lines waiting to be said the next time the robot is idle (announce()).
         self.announcements: list[dict] = []
+        self.reminders_queued: set[str] = set()   # due reminders waiting in announcements (still on file)
         self.proactive = proactive.Proactive(self)
         self.life = life.Life(self)
         self.genre = music.Genre()
@@ -597,20 +641,23 @@ class Brain:
         return True
 
     def announce(self, text: str, *, leds: tuple | None = None, urgent: bool = False, source: str = "",
-                 mood: str = "") -> bool:
+                 mood: str = "", repeat_ok: bool = False, on_said=None) -> bool:
         """Queue one line to say when the robot is next idle. Used by
         reminders, meeting heads-ups, proactive.py and the /announce endpoint.
-        The same line is not queued twice within ten minutes."""
+        The same line is not queued twice within ten minutes, unless repeat_ok
+        (timers and reminders: two "Time's up!"s are two timers). on_said runs
+        once he starts saying it."""
         text = clean_for_speech(str(text))[:300]
         if not text:
             return False
         now = time.time()
         self.said_recently = {t: at for t, at in getattr(self, "said_recently", {}).items() if now - at < 600}
-        if text in self.said_recently or len(self.announcements) >= 8:
+        if (text in self.said_recently and not repeat_ok) or len(self.announcements) >= (20 if urgent else 8):
             return False
         self.said_recently[text] = now
         self.announcements.append({"text": text, "leds": leds, "urgent": urgent, "source": source, "at": now,
-                                   "mood": mood if mood in moods.COLOURS else (moods.read(text) or "")})
+                                   "mood": mood if mood in moods.COLOURS else (moods.read(text) or ""),
+                                   "on_said": on_said})
         log.info("queued announcement (%s): %s", source or "?", text[:100])
         return True
 
@@ -1240,8 +1287,7 @@ class Brain:
             asyncio.create_task(self.ensure_faces())
             asyncio.create_task(self.fun.ambient_tick(tick))
             try:
-                for r in skills.due_reminders():
-                    self.announce(f"{phrases.text('reminder')} {r['message']}", urgent=True, source="reminder")
+                self.queue_reminders()
                 if tick % 4 == 0:
                     for e in await asyncio.to_thread(skills.upcoming_meetings):
                         mins = e["minutes"]
@@ -1251,6 +1297,22 @@ class Brain:
             except Exception as exc:
                 log.warning("scheduler: %s", exc)
             self.say_announcements()
+
+    def queue_reminders(self) -> None:
+        """Queue the reminders that are due. Each stays on file until he
+        starts saying it, and is queued once."""
+        for r in skills.due_reminders():
+            key = json.dumps(r, sort_keys=True)
+            if key in self.reminders_queued:
+                continue
+
+            def said(r=r, key=key):
+                skills.forget_reminder(r)
+                self.reminders_queued.discard(key)
+
+            if self.announce(f"{phrases.text('reminder')} {r['message']}", urgent=True, source="reminder",
+                             repeat_ok=True, on_said=said):
+                self.reminders_queued.add(key)
 
     def say_announcements(self) -> None:
         """Say what is queued, if the robot is free. Lines that are not
@@ -1267,6 +1329,12 @@ class Brain:
         if self.start_turn({"event": "announce", "say": text, "leds": leds, "mood": mood}):
             log.info("announce: %s", text)
             self.announcements = [a for a in self.announcements if a not in ready]
+            for a in ready:
+                if a.get("on_said"):
+                    try:
+                        a["on_said"]()
+                    except Exception as exc:
+                        log.warning("after announcing: %s", exc)
 
     @staticmethod
     async def mac_volume(level: int | None = None) -> int | None:
@@ -2080,7 +2148,13 @@ class Brain:
         self.voice.end_session()
         if clip and question and not question.startswith("__") and self.voice.may_cut(utt.get("words"), question):
             self.voice_task = None
-            self.cut_question = await asyncio.to_thread(self.voice.own_words, clip, utt["words"], question)
+            try:
+                self.cut_question = await asyncio.to_thread(self.voice.own_words, clip, utt["words"], question)
+            except Exception as exc:
+                # No speaker models (Torch/SpeechBrain missing or not downloaded): answer the
+                # question uncut rather than not at all (Astra review, 14 Dec 2026).
+                log.warning("voice cut unavailable: %r", exc)
+                self.voice.session, self.voice.session_n = None, 0
         else:
             self.voice_task = asyncio.create_task(asyncio.to_thread(self.voice.begin_session, clip)) if clip else None
 
@@ -2560,6 +2634,8 @@ class Brain:
             r = await self.call(mcp, "play_video", source=source, seconds=VIDEO_S, sound=True)
             self.video_on = bool(r.get("ok"))
             log.info("video %r: %s", title[:60], "playing" if r.get("ok") else str(r)[:160])
+            if self.video_on:
+                asyncio.create_task(self.watch_video(self.video_for(VIDEO_S), VIDEO_S))
         except Exception as exc:
             log.warning("video failed: %s", exc)
 

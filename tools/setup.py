@@ -229,8 +229,94 @@ def hermes(env: dict[str, str]) -> bool:
 
 
 # 7 ---------------------------------------------------------------------------
+# The StackChan's whole flash. A complete backup (read-flash 0 ALL) is exactly this long.
+FLASH_BYTES = 16 * 1024 * 1024
+MAC = re.compile(r"^\s*MAC:\s*([0-9a-f]{2}(?::[0-9a-f]{2}){5})\b", re.I | re.M)
+
+
 def usb_ports() -> list[str]:
     return sorted(glob.glob("/dev/cu.usbmodem*"))
+
+
+def robot_identity(info: str) -> tuple[str, str]:
+    """The robot's MAC address and flash size, from esptool's flash-id output.
+
+    Both must be known before anything is erased (14 Dec 2026): the MAC names
+    the robot's own backup, so a robot without one would share "unknown" with
+    every other unidentified robot and could be erased with no backup of its
+    own; and an unread flash size would let a board of the wrong size through."""
+    mac = MAC.search(info)
+    size = re.search(r"Detected flash size:\s*(\S+)", info)
+    if not mac or mac.group(1).lower() in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"):
+        raise Stop("esptool did not report the robot's MAC address, which names its backup; nothing was erased.\n"
+                   "Unplug it, plug it back in (or hold reset two seconds for download mode) and run this again.")
+    if not size or size.group(1) == "Unknown":
+        raise Stop("esptool could not read the robot's flash size; nothing was erased. Run this again, and if it\n"
+                   "keeps happening, try another USB-C data cable.")
+    if size.group(1) != "16MB":
+        raise Stop(f"This board has {size.group(1)} of flash, not 16 MB; it is not the StackChan this firmware is for.")
+    return mac.group(1).lower(), size.group(1)
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def backup_problem(path: Path) -> str | None:
+    """Why a file in backups/ cannot stand in for the robot's backup, or None
+    if it can: it must hold the whole flash, and match its .sha256 file when
+    there is one (backups from before 14 Dec 2026 have none)."""
+    size = path.stat().st_size
+    if size != FLASH_BYTES:
+        return f"it holds {size} bytes, not the {FLASH_BYTES} of a full backup"
+    sidecar = path.with_name(path.name + ".sha256")
+    if sidecar.exists():
+        stored = (sidecar.read_text().split() or [""])[0].lower()
+        if stored != sha256_of(path):
+            return "it does not match its checksum file"
+    return None
+
+
+def existing_backup(tag: str) -> Path | None:
+    for path in sorted(BACKUPS.glob(f"stackchan-{tag}-*.bin")):
+        problem = backup_problem(path)
+        if problem is None:
+            return path
+        say(f"  not counting backups/{path.name} as a backup: {problem}")
+    return None
+
+
+def save_backup(port: str, tag: str) -> Path:
+    """Read the robot's whole flash into backups/, and only put it there once
+    it is known to be complete: read into a .part file, check its length,
+    have the robot compare it with its flash, store its SHA-256 alongside,
+    then rename it into place. An interrupted read leaves no .bin behind, so
+    the next run cannot mistake it for a backup and erase the robot."""
+    backup = BACKUPS / f"stackchan-{tag}-{date.today():%Y-%m-%d}.bin"
+    part = backup.with_name(backup.name + ".part")
+    sidecar = backup.with_name(backup.name + ".sha256")
+    part.unlink(missing_ok=True)
+    say(f"  saving everything on the robot to {backup.relative_to(ROOT)} first (a few minutes)")
+    try:
+        esptool(port, "--baud", "921600", "read-flash", "0", "ALL", str(part))
+        size = part.stat().st_size if part.exists() else 0
+        if size != FLASH_BYTES:
+            raise Stop(f"The backup came out {size} bytes, not {FLASH_BYTES}; nothing was erased. Run this again.")
+        # The robot works out the checksum of its own flash and esptool compares it with the file.
+        esptool(port, "verify-flash", "--flash-mode", "keep", "--flash-freq", "keep", "--flash-size", "keep",
+                "0", str(part))
+        tmp = sidecar.with_name(sidecar.name + ".part")
+        tmp.write_text(f"{sha256_of(part)}  {backup.name}\n")
+        os.replace(tmp, sidecar)
+        os.replace(part, backup)
+    finally:
+        part.unlink(missing_ok=True)
+    say(f"  backup checked against the robot and saved ({backup.name}, checksum in {sidecar.name})")
+    return backup
 
 
 def esptool(port: str, *args: str, capture: bool = False) -> subprocess.CompletedProcess:
@@ -322,13 +408,8 @@ def flash(args, env: dict[str, str], required: bool) -> bool:
     if len(ports) > 1:
         raise Stop(f"More than one USB serial device ({', '.join(ports)}); choose with --port.")
     port = ports[0]
-    info = esptool(port, "flash-id", capture=True).stdout
-    mac = (re.search(r"MAC:\s*([0-9a-f:]{17})", info) or re.search(r"([0-9a-f]{2}(?::[0-9a-f]{2}){5})", info))
-    mac = mac.group(1) if mac else "unknown"
-    size = re.search(r"Detected flash size:\s*(\S+)", info)
-    say(f"  robot {mac} on {port}, flash {size.group(1) if size else '?'}")
-    if size and size.group(1) != "16MB":
-        raise Stop("This board does not have 16 MB of flash; it is not the StackChan this firmware is for.")
+    mac, size = robot_identity(esptool(port, "flash-id", capture=True).stdout)
+    say(f"  robot {mac} on {port}, flash {size}")
     if not ask_yes(f"  Erase the robot on {port} and install Bacon (built {fw['fw_built']})?", args.yes):
         say("  not flashed (answer yes, or pass --yes)")
         return False
@@ -337,12 +418,10 @@ def flash(args, env: dict[str, str], required: bool) -> bool:
     tag = mac.replace(":", "")
     if args.no_backup:
         say("  no backup (--no-backup)")
-    elif list(BACKUPS.glob(f"stackchan-{tag}-*.bin")):
-        say(f"  backup of {mac} already in backups/")
+    elif found := existing_backup(tag):
+        say(f"  backup of {mac} already in backups/ ({found.name})")
     else:
-        backup = BACKUPS / f"stackchan-{tag}-{date.today():%Y-%m-%d}.bin"
-        say(f"  saving everything on the robot to {backup.relative_to(ROOT)} first (a few minutes)")
-        esptool(port, "--baud", "921600", "read-flash", "0", "ALL", str(backup))
+        save_backup(port, tag)
     with tempfile.TemporaryDirectory() as tmp:
         nvs = nvs_image(Path(tmp), env["STACKCHAN_TOKEN"], ssid, password)
         flash_args = [a.replace("_", "-") if a.startswith("--") else a for a in fw["flash_args"]]
@@ -466,6 +545,10 @@ def main() -> None:
     parser.add_argument("--no-flash", action="store_true", help="skip flashing even if a robot is on USB")
     args = parser.parse_args()
     try:
+        if args.what == "flash" and args.no_flash:
+            # Asked to flash and not to flash: do neither, before touching USB.
+            raise Stop("`flash` and --no-flash ask for opposite things; nothing was done.\n"
+                       "Leave out --no-flash to flash the robot, or run `check` to look without changing anything.")
         if args.what == "check":
             return check()
         if args.what == "flash":

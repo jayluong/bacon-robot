@@ -22,6 +22,7 @@ the answer itself.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import base64
 import datetime as dt
 import json
@@ -62,6 +63,10 @@ IDLE_RESET_S = float(os.environ.get("BACON_AGENT_IDLE_RESET_S", "7200"))
 MAX_TURNS_PER_SESSION = int(os.environ.get("BACON_AGENT_MAX_TURNS", "60"))
 # The slowest logged answer took 55 s; past this the brain says it gave up.
 ANSWER_TIMEOUT_S = float(os.environ.get("BACON_AGENT_TIMEOUT_S", "60"))
+# A stalled warm-up held the session lock for good, and every question after
+# it waited in silence (Astra review, 14 Dec 2026): each step has a limit now.
+WARM_TIMEOUT_S = float(os.environ.get("BACON_AGENT_WARM_TIMEOUT_S", "120"))
+CONNECT_TIMEOUT_S = 45.0
 # Local reasoning models (through LiteLLM) write their working into the reply
 # and end it with </think>. With this on, nothing before that tag is spoken.
 STRIP_THINK = os.environ.get("BACON_STRIP_THINK", "0") == "1"
@@ -729,15 +734,32 @@ class Agent:
             except Exception as exc:
                 log.debug("agent interrupt: %s", exc)
 
+    @contextlib.asynccontextmanager
+    async def _held(self, wait_s: float):
+        """The session lock, waiting at most wait_s for it."""
+        try:
+            await asyncio.wait_for(self.lock.acquire(), timeout=wait_s)
+        except TimeoutError:
+            raise TimeoutError(f"the mind was still busy after {wait_s:.0f} s") from None
+        try:
+            yield
+        finally:
+            self.lock.release()
+
     async def warm(self) -> None:
         """Connect and prime the session so the first real question is fast."""
         try:
-            async with self.lock:
-                client = await self._ensure()
-                await client.query("(Session start check, not from the owner. Reply with just: ready)")
-                async for _ in client.receive_response():
-                    pass
-                log.info("agent warmed")
+            async with self._held(WARM_TIMEOUT_S):
+                try:
+                    async with asyncio.timeout(WARM_TIMEOUT_S):
+                        client = await self._ensure()
+                        await client.query("(Session start check, not from the owner. Reply with just: ready)")
+                        async for _ in client.receive_response():
+                            pass
+                    log.info("agent warmed")
+                except TimeoutError:
+                    log.warning("agent warm-up stalled for %.0f s; dropping the session", WARM_TIMEOUT_S)
+                    await self.reset()
         except Exception as exc:
             log.warning("agent warm-up failed: %s", exc)
 
@@ -760,8 +782,9 @@ class Agent:
     async def ask(self, mcp, question: str, round_rec: dict, say) -> str:
         """Answer one thing the owner said. Every sentence goes to say() as soon
         as it is written; round_rec["spoken"] counts them."""
-        async with self.lock:
-            client = await self._ensure()
+        async with self._held(ANSWER_TIMEOUT_S):
+            async with asyncio.timeout(CONNECT_TIMEOUT_S):
+                client = await self._ensure()
             self.mcp, self.round, self.spoke_interim = mcp, round_rec, False
             self.heard = question
             now = dt.datetime.now(skills.TZ).strftime("%A %d %B %Y, %I:%M %p")
@@ -794,7 +817,8 @@ class Agent:
                     note += " [Slot machine: " + ("open on your screen" if self.brain.fun.slot_open(0) else "closed") + ".]"
                 prompt = (f"[{now}, {skills.TZ.key}; you: {self.brain.state_line()}]{note} the owner says (transcribed from speech, may have mistakes): {question}")
                 for attempt in range(2):
-                    await client.query(prompt)
+                    async with asyncio.timeout(CONNECT_TIMEOUT_S):
+                        await client.query(prompt)
                     async with asyncio.timeout(ANSWER_TIMEOUT_S):
                         async for msg in client.receive_response():
                             if isinstance(msg, StreamEvent):

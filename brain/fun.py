@@ -903,12 +903,14 @@ class Fun:
         if not r.get("ok"):
             log.info("show %s: %s", Path(path).name, str(r)[:140])
         else:
+            up = seconds if up_for is None else up_for
+            gen = b.video_for(up)
             if self.face_task is not None and not self.face_task.done():
                 self.face_task.cancel()
-            self.face_task = asyncio.create_task(self._face_back(seconds if up_for is None else up_for))
+            self.face_task = asyncio.create_task(self._face_back(up, gen))
         return b.video_on
 
-    async def _face_back(self, seconds: float) -> None:
+    async def _face_back(self, seconds: float, gen: int | None = None) -> None:
         """Put the face back when a picture or card leaves the screen. The
         camera viewfinder hides the face, and the firmware draws nothing while
         a video is up, so without this the stock yellow face showed through
@@ -922,6 +924,8 @@ class Fun:
                 if not playing.get("playing"):
                     break
                 await asyncio.sleep(0.7)
+            if gen is not None:
+                b.video_ended(gen)
             await asyncio.sleep(0.3)
             if not b.asleep:
                 await b.with_robot(lambda mcp: b.call(mcp, "set_avatar", face="idle"))
@@ -1321,7 +1325,7 @@ class Fun:
             for t in [t for t in self.timers if t["end"] <= now]:
                 self.timers.remove(t)
                 b.announce(f"Time's up! {t['label']}".strip() if t["label"] else "Time's up!", leds=(255, 0, 0),
-                           urgent=True, source="timer")
+                           urgent=True, source="timer", repeat_ok=True)
                 b.say_announcements()
             idle = not b.engaged() and (self.show_task is None or self.show_task.done())
             due = [t for t in self.timers if t["show"] and not t["shown"] and t["end"] - now <= 600]

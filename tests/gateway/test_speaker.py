@@ -186,6 +186,58 @@ class SpeakerTests(unittest.IsolatedAsyncioTestCase):
         await self.speaker.wait(5)
         self.assertIn("after", "".join(self.spoken()))
 
+    async def test_a_line_pushed_right_after_a_stop_is_spoken(self):
+        # Astra review, 14 Dec 2026: stop() left the queue for the player to
+        # clear, and the player cleared the new line with the old ones.
+        heard = bytearray()
+
+        async def paced_stream(gateway, chunks, **kw):
+            async for chunk in chunks:
+                heard.extend(chunk)
+                await asyncio.sleep(len(chunk) / 320000)
+            return {"frame_count": 0, "duration_ms": 0}
+
+        class Slow(FakeEngine):
+            name = "slow"
+
+            async def synthesize_stream(self, text, **opts):
+                for _ in range(20):
+                    yield b"x" * 8000
+                    await asyncio.sleep(0.01)
+
+        get_registry().register(Slow())
+        with mock.patch.object(orchestrator, "send_pcm_stream", paced_stream):
+            self.speaker.push({"text": "long", "voice": "slow"})
+            await asyncio.sleep(0.05)                        # mid-sentence
+            self.speaker.stop()
+            self.push("after")                               # no pause: straight after the stop
+            await self.speaker.wait(5)
+        self.assertIn(b"ter", bytes(heard))                  # the fake engine sends "af" and "ter" separately
+
+    async def test_stop_cuts_a_whole_sentence_sent_as_one_chunk(self):
+        # Some engines hand over a sentence as one block; it used to play to the end after a stop.
+        heard = bytearray()
+
+        async def paced_stream(gateway, chunks, **kw):
+            async for chunk in chunks:
+                heard.extend(chunk)
+                await asyncio.sleep(len(chunk) / 320000)     # ten times real time
+            return {"frame_count": 0, "duration_ms": 0}
+
+        class OneBlock(FakeEngine):
+            name = "oneblock"
+
+            async def synthesize_stream(self, text, **opts):
+                yield b"x" * 64000                           # two seconds of audio in one piece
+
+        get_registry().register(OneBlock())
+        with mock.patch.object(orchestrator, "send_pcm_stream", paced_stream):
+            self.speaker.push({"text": "long sentence", "voice": "oneblock"})
+            await asyncio.sleep(0.05)
+            self.speaker.stop()
+            await self.speaker.wait(5)
+        self.assertLess(len(heard), 32000)                   # well short of the whole two seconds
+
     async def test_empty_text_is_rejected(self):
         with self.assertRaises(ValueError):
             self.push("   ")

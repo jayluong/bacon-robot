@@ -45,6 +45,10 @@ logger = logging.getLogger(__name__)
 #: How long a session stays open waiting for the next line before it ends.
 LINGER_S = float(os.environ.get("STACKCHAN_SPEAKER_LINGER_S", "0.35"))
 #: Audio buffered before a streamed line starts playing (rides out jitter).
+# Bacon: audio goes to the sender in pieces this big, so a stop takes effect
+# within one piece (a whole sentence used to arrive as one chunk and play to
+# the end after a stop; Astra review, 14 Dec 2026).
+STOP_PIECE_BYTES = 6400  # 0.2 s at 16 kHz, 16-bit
 PREROLL_BYTES = int(os.environ.get("STACKCHAN_SPEAKER_PREROLL_MS", "180")) * 32  # 16 kHz, 16-bit
 _END = object()
 
@@ -161,7 +165,7 @@ class Speaker:
         self.idle.set()
         self.worker: asyncio.Task | None = None
         self.report: list[dict] = []  # lines finished since the last say_wait
-        self.cut = False  # stop() was called: end the session now
+        self.gen = 0  # Bacon: bumped by stop(); a session from an older generation ends at once
 
     # -- public -------------------------------------------------------------
 
@@ -211,12 +215,16 @@ class Speaker:
         Frames are sent at playback speed, so the robot goes quiet within a
         fraction of a second. Used when the owner pats or taps it mid-sentence.
         """
+        # Bacon: the lines leave the queue here and now. Clearing it later in
+        # the player also dropped a line pushed right after the stop.
         dropped = len(self.fifo)
-        for line in self.fifo:
+        self.gen += 1
+        while self.fifo:
+            line = self.fifo.popleft()
             if line.task is not None:
                 line.task.cancel()
             line.chunks.put_nowait(_END)  # wake the player if it is waiting on this line
-        self.cut = dropped > 0
+            self.report.append({"text": line.text, "error": "stopped"})
         self.more.set()
         logger.info("speaker: stopped, %d line(s) dropped", dropped)
         return {"stopped": dropped}
@@ -292,12 +300,12 @@ class Speaker:
 
     async def _pcm(self, faces: list[str]) -> AsyncIterator[bytes]:
         """One TTS session: every queued line, in order, then a short linger."""
+        gen = self.gen
         while True:
-            if self.cut:
-                self._drop_all()
+            if gen != self.gen:
                 return
             line = await self._next_line()
-            if line is None:
+            if line is None or gen != self.gen:
                 return
             if line.face is not None:
                 faces.append(line.face)
@@ -307,8 +315,7 @@ class Speaker:
             sent = 0
             while True:
                 chunk = await line.chunks.get()
-                if self.cut:
-                    self._drop_all()
+                if gen != self.gen:
                     return
                 if chunk is _END:
                     break
@@ -318,27 +325,30 @@ class Speaker:
                         continue
                     chunk, started = bytes(held), True
                     self._mark_playing(line)
-                sent += len(chunk)
-                yield chunk
+                for i in range(0, len(chunk), STOP_PIECE_BYTES):
+                    if gen != self.gen:
+                        return
+                    piece = chunk[i:i + STOP_PIECE_BYTES]
+                    sent += len(piece)
+                    yield piece
             if not started and held:  # a line shorter than the pre-roll
                 self._mark_playing(line)
-                sent += len(held)
-                yield bytes(held)
+                for i in range(0, len(held), STOP_PIECE_BYTES):
+                    if gen != self.gen:
+                        return
+                    piece = bytes(held[i:i + STOP_PIECE_BYTES])
+                    sent += len(piece)
+                    yield piece
             if sent % 2:  # keep the next line on a 16-bit sample boundary
                 yield b"\x00"
-            self.fifo.popleft()
+            if self.fifo and self.fifo[0] is line:
+                self.fifo.popleft()
             entry = {"text": line.text}
             if line.error:
                 entry["error"] = line.error
             if line.played_at is not None:
                 entry["wait_ms"] = round((line.played_at - line.pushed_at) * 1000)
             self.report.append(entry)
-
-    def _drop_all(self) -> None:
-        while self.fifo:
-            line = self.fifo.popleft()
-            self.report.append({"text": line.text, "error": "stopped"})
-        self.cut = False
 
     def _mark_playing(self, line: _Line) -> None:
         line.played_at = time.monotonic()

@@ -244,12 +244,19 @@ def quiet_hours(now: dt.datetime) -> bool:
 
 
 def due_reminders() -> list[dict]:
+    """Reminders whose time has come. They stay on file until forget_reminder:
+    deleting them here lost any the announcement queue turned down, or that a
+    disconnected robot never said (Astra review, 14 Dec 2026)."""
     now = dt.datetime.now(TZ)
+    return [r for r in load_json(REMINDERS_FILE, []) if dt.datetime.fromisoformat(r["due"]) <= now]
+
+
+def forget_reminder(reminder: dict) -> None:
+    """Take a reminder off file once he has started saying it."""
     items = load_json(REMINDERS_FILE, [])
-    due = [r for r in items if dt.datetime.fromisoformat(r["due"]) <= now]
-    if due:
-        REMINDERS_FILE.write_text(json.dumps([r for r in items if r not in due], indent=2))
-    return due
+    left = [r for r in items if r != reminder]
+    if len(left) != len(items):
+        REMINDERS_FILE.write_text(json.dumps(left, indent=2))
 
 
 def upcoming_meetings(lead_min: int = 5) -> list[dict]:

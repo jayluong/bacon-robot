@@ -12889,7 +12889,7 @@ index 0000000..e5a2236
 +    _ears = Ears(gateway)
 +    asyncio.create_task(_ears.run())
 diff --git a/gateway/stackchan_mcp/esp32_client.py b/gateway/stackchan_mcp/esp32_client.py
-index f473e56..3033841 100644
+index f473e56..e2aae05 100644
 --- a/gateway/stackchan_mcp/esp32_client.py
 +++ b/gateway/stackchan_mcp/esp32_client.py
 @@ -11,15 +11,18 @@ from collections.abc import Sequence
@@ -12921,7 +12921,36 @@ index f473e56..3033841 100644
      if future.done() and not future.cancelled():
          future.exception()
  
-@@ -122,6 +125,34 @@ def _log_disconnect_details(
+@@ -90,6 +93,28 @@ def _format_elapsed_s(started_at: float | None, now: float) -> str:
+     return f"{now - started_at:.3f}"
+ 
+ 
++# Bacon: one gateway, one robot. A second robot that says hello while the
++# first is still talking used to take the gateway over silently, and the
++# first one's socket was never closed, so it sat "connected" to nobody and
++# never came back (14 Dec 2026: an old robot left on in the next room took
++# over mid-demo). Now a live robot keeps the gateway; a newcomer only gets it
++# once the current one has been quiet this long (the robot sends audio or
++# events constantly, so quiet means gone). STACKCHAN_ROBOT_ID pins the
++# gateway to one robot's Device-Id (its MAC) for good.
++ROBOT_STICKY_S = float(os.getenv("STACKCHAN_ROBOT_STICKY_S", "20"))
++ROBOT_ID = os.getenv("STACKCHAN_ROBOT_ID", "").strip().lower()
++
++
++def refuse_reason(current: "ESP32Connection | None", device_id: str, now: float) -> str:
++    """Why a robot saying hello may not have the gateway ("" when it may)."""
++    if ROBOT_ID and device_id.lower() != ROBOT_ID:
++        return f"this gateway belongs to robot {ROBOT_ID}"
++    if (current is not None and current.connected and current.device_id.lower() != device_id.lower()
++            and now - current.last_rx < ROBOT_STICKY_S):
++        return f"robot {current.device_id} is connected"
++    return ""
++
++
+ def _monotonic() -> float:
+     """Return monotonic time for connection observability."""
+     return time.monotonic()
+@@ -122,6 +147,34 @@ def _log_disconnect_details(
      )
  
  
@@ -12956,7 +12985,13 @@ index f473e56..3033841 100644
  class ESP32Connection:
      """Manages a single ESP32 device connection."""
  
-@@ -152,6 +183,15 @@ class ESP32Connection:
+@@ -147,11 +200,21 @@ class ESP32Connection:
+         # payload). v2/v3 add a BinaryProtocol header that this gateway
+         # does not yet wrap — see Issue follow-up to #70.
+         self.protocol_version: int = 1
++        self.last_rx = time.monotonic()  # Bacon: when the robot last sent anything
+ 
+     @property
      def connected(self) -> bool:
          return self._connected
  
@@ -12972,7 +13007,7 @@ index f473e56..3033841 100644
      @property
      def initialized(self) -> bool:
          return self._initialized
-@@ -268,6 +308,7 @@ class ESP32Connection:
+@@ -268,6 +331,7 @@ class ESP32Connection:
          checksum: str,
          expected_size: int,
          timeout: float = 60.0,
@@ -12980,7 +13015,7 @@ index f473e56..3033841 100644
      ) -> dict[str, Any]:
          """Send avatar_set_fetch notification and wait for avatar_set_loaded.
  
-@@ -293,6 +334,8 @@ class ESP32Connection:
+@@ -293,6 +357,8 @@ class ESP32Connection:
              "checksum": checksum,
              "expected_size": expected_size,
          }
@@ -12989,7 +13024,7 @@ index f473e56..3033841 100644
          try:
              await self._ws.send(json.dumps(msg))
              result = await asyncio.wait_for(future, timeout=timeout)
-@@ -351,7 +394,7 @@ class ESP32Connection:
+@@ -351,7 +417,7 @@ class ESP32Connection:
              websockets.exceptions.ConnectionClosed,
              OSError,
          ) as exc:
@@ -12998,7 +13033,7 @@ index f473e56..3033841 100644
              # rather than each one re-discovering the broken socket.
              self.disconnect()
              raise ConnectionError(f"WebSocket send failed: {exc}") from exc
-@@ -394,6 +437,8 @@ class ESP32Connection:
+@@ -394,6 +460,8 @@ class ESP32Connection:
          state: str,
          mode: str = "manual",
          profile: str = "voice",
@@ -13007,7 +13042,7 @@ index f473e56..3033841 100644
      ) -> None:
          """Send a listen state notification (``start`` / ``stop``).
  
-@@ -427,10 +472,14 @@ class ESP32Connection:
+@@ -427,10 +495,22 @@ class ESP32Connection:
              message["mode"] = mode
              if profile != "voice":
                  message["profile"] = profile
@@ -13017,13 +13052,21 @@ index f473e56..3033841 100644
 +                message["talk_over"] = True
          await self._ws_send(json.dumps(message))
  
++    async def close(self) -> None:
++        """Bacon: drop the socket too, so the robot notices and reconnects
++        (disconnect() alone left it talking to nobody)."""
++        try:
++            await asyncio.wait_for(self._ws.close(code=1012, reason="replaced"), timeout=3)
++        except Exception:
++            pass
++
      def disconnect(self) -> None:
 -        """Mark connection as disconnected."""
 +        """the owner connection as disconnected."""
          self._connected = False
          self._initialized = False
          # Cancel all pending futures
-@@ -504,6 +553,8 @@ class ESP32Manager:
+@@ -504,6 +584,8 @@ class ESP32Manager:
          # session (e.g., a fresh reconnection or an MCP-driven listen()
          # that already took the slot).
          self._device_driven_session_id: str | None = None
@@ -13032,7 +13075,45 @@ index f473e56..3033841 100644
          self._tool_lane_locks = {
              "servo": asyncio.Lock(),
              "wifi": asyncio.Lock(),
-@@ -736,7 +787,13 @@ class ESP32Manager:
+@@ -642,6 +724,7 @@ class ESP32Manager:
+         try:
+             async for message in ws:
+                 last_frame_received_at = _monotonic()
++                connection.last_rx = time.monotonic()
+                 if isinstance(message, bytes):
+                     # Binary = audio frame. Forward to the audio_stream
+                     # module which buffers it for STT capture (Issue
+@@ -690,15 +773,21 @@ class ESP32Manager:
+                             connection.protocol_version,
+                         )
+ 
+-                    # Send hello response
+-                    resp = HelloResponse(session_id=session_id)
+-                    await ws.send(resp.model_dump_json())
+-
+-                    # Register connection
++                    # Register connection (Bacon: unless another robot holds the gateway)
+                     async with self._lock:
+-                        if self._connection and self._connection.connected:
+-                            logger.warning("Replacing existing ESP32 connection")
+-                            self._connection.disconnect()
++                        why = refuse_reason(self._connection, device_id, time.monotonic())
++                        if why:
++                            logger.warning("Refusing robot %s: %s", device_id, why)
++                            await ws.close(code=1008, reason=why[:120])
++                            return
++                        # Send hello response
++                        resp = HelloResponse(session_id=session_id)
++                        await ws.send(resp.model_dump_json())
++                        old = self._connection
++                        if old and old.connected:
++                            logger.warning("Replacing ESP32 connection %s with %s", old.device_id, device_id)
++                            old.disconnect()
++                            asyncio.create_task(old.close())
+                         self._connection = connection
+ 
+                     # Start initialization as a separate task so the read loop
+@@ -736,7 +825,13 @@ class ESP32Manager:
                      # :mod:`stackchan_mcp.audio_input_hook` for the
                      # forwarding pipeline.
                      state = data.get("state", "")
@@ -13047,7 +13128,7 @@ index f473e56..3033841 100644
                          if not self._audio_hook_url:
                              logger.debug(
                                  "device-driven listen.start session=%s "
-@@ -753,6 +810,40 @@ class ESP32Manager:
+@@ -753,6 +848,40 @@ class ESP32Manager:
                                  "ignored (MCP-driven recording active)",
                                  session_id,
                              )
@@ -13088,7 +13169,7 @@ index f473e56..3033841 100644
                          else:
                              start_recording(session_id)
                              self._device_driven_session_id = session_id
-@@ -762,6 +853,20 @@ class ESP32Manager:
+@@ -762,6 +891,20 @@ class ESP32Manager:
                                  session_id, data.get("mode", ""),
                              )
                      elif state == "stop":
@@ -13109,7 +13190,7 @@ index f473e56..3033841 100644
                          if self._device_driven_session_id == session_id:
                              self._device_driven_session_id = None
                              frames = stop_recording()
-@@ -857,7 +962,7 @@ class ESP32Manager:
+@@ -857,7 +1000,7 @@ class ESP32Manager:
      async def _init_device(self, connection: ESP32Connection, device_id: str) -> None:
          """Initialize MCP session with a newly connected device."""
          if await connection.initialize(
@@ -13118,7 +13199,7 @@ index f473e56..3033841 100644
              vision_token=self._vision_token,
          ):
              await connection.discover_tools()
-@@ -912,6 +1017,18 @@ class ESP32Manager:
+@@ -912,6 +1055,18 @@ class ESP32Manager:
          ts = payload.get("ts")
          session_id = payload.get("session_id")
  
@@ -13137,7 +13218,7 @@ index f473e56..3033841 100644
          if event_type != "touch":
              logger.warning("Malformed stackchan-event frame: event_type=%r", event_type)
              return
-@@ -1084,6 +1201,7 @@ class ESP32Manager:
+@@ -1084,6 +1239,7 @@ class ESP32Manager:
          checksum: str,
          expected_size: int,
          timeout: float = 60.0,
@@ -13145,7 +13226,7 @@ index f473e56..3033841 100644
      ) -> dict[str, Any]:
          """Forward an avatar_set_fetch to the device and await the reply.
  
-@@ -1095,7 +1213,7 @@ class ESP32Manager:
+@@ -1095,7 +1251,7 @@ class ESP32Manager:
          if not self._connection or not self._connection.connected:
              return {"ok": False, "checksum": checksum, "error": "no_device"}
          return await self._connection.send_avatar_set_fetch(
@@ -13154,7 +13235,7 @@ index f473e56..3033841 100644
          )
  
      async def send_audio_frame(self, opus_frame: bytes) -> None:
-@@ -1126,6 +1244,8 @@ class ESP32Manager:
+@@ -1126,6 +1282,8 @@ class ESP32Manager:
          state: str,
          mode: str = "manual",
          profile: str = "voice",
@@ -13163,7 +13244,7 @@ index f473e56..3033841 100644
      ) -> None:
          """Send a listen state notification to put the device into /
          out of listening mode (Issue #91).
-@@ -1135,7 +1255,7 @@ class ESP32Manager:
+@@ -1135,7 +1293,7 @@ class ESP32Manager:
          """
          if not self._connection or not self._connection.connected:
              raise ConnectionError("No ESP32 device connected")
@@ -13172,7 +13253,7 @@ index f473e56..3033841 100644
  
      def get_status(self) -> dict[str, Any]:
          """Get current connection status."""
-@@ -1156,3 +1276,16 @@ class ESP32Manager:
+@@ -1156,3 +1314,16 @@ class ESP32Manager:
              "tools_count": len(self._connection.tools),
              "tools": [t.get("name", "") for t in self._connection.tools],
          }
@@ -13573,10 +13654,10 @@ index 0000000..d5e5857
 +    app.router.add_post("/sd_in/{kind}/{name}", handle_in)
 diff --git a/gateway/stackchan_mcp/speaker.py b/gateway/stackchan_mcp/speaker.py
 new file mode 100644
-index 0000000..ae9089d
+index 0000000..c8216bf
 --- /dev/null
 +++ b/gateway/stackchan_mcp/speaker.py
-@@ -0,0 +1,354 @@
+@@ -0,0 +1,364 @@
 +"""Speech queue for Bacon: say sentences as they are written.
 +
 +``say`` synthesises a whole reply, then plays it, and every call waits its
@@ -13624,6 +13705,10 @@ index 0000000..ae9089d
 +#: How long a session stays open waiting for the next line before it ends.
 +LINGER_S = float(os.environ.get("STACKCHAN_SPEAKER_LINGER_S", "0.35"))
 +#: Audio buffered before a streamed line starts playing (rides out jitter).
++# Bacon: audio goes to the sender in pieces this big, so a stop takes effect
++# within one piece (a whole sentence used to arrive as one chunk and play to
++# the end after a stop; Astra review, 14 Dec 2026).
++STOP_PIECE_BYTES = 6400  # 0.2 s at 16 kHz, 16-bit
 +PREROLL_BYTES = int(os.environ.get("STACKCHAN_SPEAKER_PREROLL_MS", "180")) * 32  # 16 kHz, 16-bit
 +_END = object()
 +
@@ -13740,7 +13825,7 @@ index 0000000..ae9089d
 +        self.idle.set()
 +        self.worker: asyncio.Task | None = None
 +        self.report: list[dict] = []  # lines finished since the last say_wait
-+        self.cut = False  # stop() was called: end the session now
++        self.gen = 0  # Bacon: bumped by stop(); a session from an older generation ends at once
 +
 +    # -- public -------------------------------------------------------------
 +
@@ -13790,12 +13875,16 @@ index 0000000..ae9089d
 +        Frames are sent at playback speed, so the robot goes quiet within a
 +        fraction of a second. Used when the owner pats or taps it mid-sentence.
 +        """
++        # Bacon: the lines leave the queue here and now. Clearing it later in
++        # the player also dropped a line pushed right after the stop.
 +        dropped = len(self.fifo)
-+        for line in self.fifo:
++        self.gen += 1
++        while self.fifo:
++            line = self.fifo.popleft()
 +            if line.task is not None:
 +                line.task.cancel()
 +            line.chunks.put_nowait(_END)  # wake the player if it is waiting on this line
-+        self.cut = dropped > 0
++            self.report.append({"text": line.text, "error": "stopped"})
 +        self.more.set()
 +        logger.info("speaker: stopped, %d line(s) dropped", dropped)
 +        return {"stopped": dropped}
@@ -13871,12 +13960,12 @@ index 0000000..ae9089d
 +
 +    async def _pcm(self, faces: list[str]) -> AsyncIterator[bytes]:
 +        """One TTS session: every queued line, in order, then a short linger."""
++        gen = self.gen
 +        while True:
-+            if self.cut:
-+                self._drop_all()
++            if gen != self.gen:
 +                return
 +            line = await self._next_line()
-+            if line is None:
++            if line is None or gen != self.gen:
 +                return
 +            if line.face is not None:
 +                faces.append(line.face)
@@ -13886,8 +13975,7 @@ index 0000000..ae9089d
 +            sent = 0
 +            while True:
 +                chunk = await line.chunks.get()
-+                if self.cut:
-+                    self._drop_all()
++                if gen != self.gen:
 +                    return
 +                if chunk is _END:
 +                    break
@@ -13897,27 +13985,30 @@ index 0000000..ae9089d
 +                        continue
 +                    chunk, started = bytes(held), True
 +                    self._mark_playing(line)
-+                sent += len(chunk)
-+                yield chunk
++                for i in range(0, len(chunk), STOP_PIECE_BYTES):
++                    if gen != self.gen:
++                        return
++                    piece = chunk[i:i + STOP_PIECE_BYTES]
++                    sent += len(piece)
++                    yield piece
 +            if not started and held:  # a line shorter than the pre-roll
 +                self._mark_playing(line)
-+                sent += len(held)
-+                yield bytes(held)
++                for i in range(0, len(held), STOP_PIECE_BYTES):
++                    if gen != self.gen:
++                        return
++                    piece = bytes(held[i:i + STOP_PIECE_BYTES])
++                    sent += len(piece)
++                    yield piece
 +            if sent % 2:  # keep the next line on a 16-bit sample boundary
 +                yield b"\x00"
-+            self.fifo.popleft()
++            if self.fifo and self.fifo[0] is line:
++                self.fifo.popleft()
 +            entry = {"text": line.text}
 +            if line.error:
 +                entry["error"] = line.error
 +            if line.played_at is not None:
 +                entry["wait_ms"] = round((line.played_at - line.pushed_at) * 1000)
 +            self.report.append(entry)
-+
-+    def _drop_all(self) -> None:
-+        while self.fifo:
-+            line = self.fifo.popleft()
-+            self.report.append({"text": line.text, "error": "stopped"})
-+        self.cut = False
 +
 +    def _mark_playing(self, line: _Line) -> None:
 +        line.played_at = time.monotonic()

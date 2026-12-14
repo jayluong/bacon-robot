@@ -49,6 +49,12 @@ class FakeBrain:
         was, self.video_on = self.video_on, False
         return was
 
+    def video_for(self, seconds):
+        return 0
+
+    def video_ended(self, gen):
+        self.video_on = False
+
     async def quick_say(self, text, face="happy"):
         self.said.append(text)
 
