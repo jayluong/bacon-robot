@@ -41,9 +41,10 @@ MAX_STEP_DEG = 14.0
 YAW_LIMIT = 60
 PITCH_MIN, PITCH_MAX = 8, 55
 # Pitch 22 is about level. People are usually above him (standing, or sitting
-# at a desk he is on), so he faces about halfway up between level and his
-# highest tilt, while resting and while someone talks to him (Jay, 12 Dec 2026).
-EYE_LEVEL = int(os.environ.get("BACON_EYE_LEVEL", "50"))
+# at a desk he is on), so he faces up, while resting and while someone talks
+# to him (Jay, 12 Dec 2026). 45 since 14 Dec 2026: his neutral position, the
+# same pitch the firmware holds at power-on (BOOT_INIT_PITCH_DEG).
+EYE_LEVEL = int(os.environ.get("BACON_EYE_LEVEL", "45"))
 LISTEN_POSE = (0, EYE_LEVEL)
 REST_POSE = (0, EYE_LEVEL)
 
