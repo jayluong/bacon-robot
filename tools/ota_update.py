@@ -59,9 +59,13 @@ def lan_address() -> str:
         s.close()
 
 
+# This checkout's gateway: a second robot's checkout on the same Mac has its own port.
+GATEWAY_MCP = f"http://127.0.0.1:{dotenv_values(ROOT / '.env', interpolate=False).get('MCP_HTTP_PORT') or '8767'}/mcp"
+
+
 async def call(token: str, tool: str, args: dict, timeout: float = 12) -> dict:
     try:
-        async with streamablehttp_client("http://127.0.0.1:8767/mcp", headers={"Authorization": f"Bearer {token}"}) as (r, w, _):
+        async with streamablehttp_client(GATEWAY_MCP, headers={"Authorization": f"Bearer {token}"}) as (r, w, _):
             async with ClientSession(r, w) as s:
                 await s.initialize()
                 res = await asyncio.wait_for(s.call_tool(tool, args), timeout)

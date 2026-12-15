@@ -15,7 +15,8 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 SERVICE_TYPE = "_stackchan-mcp._tcp.local."
-DEFAULT_INSTANCE = "stackchan-mcp"
+# Bacon: a second robot's gateway on the same Mac needs a name of its own (STACKCHAN_MDNS_NAME).
+DEFAULT_INSTANCE = os.environ.get("STACKCHAN_MDNS_NAME", "").strip() or "stackchan-mcp"
 SERVICE_NAME = f"{DEFAULT_INSTANCE}.{SERVICE_TYPE}"
 # Stable through address refreshes, distinct across processes and restarts so
 # stale/renamed instances cannot merge another gateway's A records.

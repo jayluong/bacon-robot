@@ -47,7 +47,9 @@ log = logging.getLogger("bacon.fun")
 ROOT = Path(__file__).resolve().parents[1]
 PHOTOS = paths.PHOTOS_DIR
 STATE = paths.STATE_DIR / "fun.json"
-TMP = Path(tempfile.gettempdir())
+# One folder per robot's brain: a second robot's checkout on the same Mac has its own port.
+TMP = Path(tempfile.gettempdir()) / f"bacon-{os.environ.get('BACON_BRAIN_PORT', '8771')}"
+TMP.mkdir(exist_ok=True)
 FONTS = ("/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
          "/System/Library/Fonts/Helvetica.ttc")
 W, H = 320, 240

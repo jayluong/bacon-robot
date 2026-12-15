@@ -13492,7 +13492,7 @@ index e57e3ee..4bd5e19 100644
      return dispatch
  
 diff --git a/gateway/stackchan_mcp/mdns_advertiser.py b/gateway/stackchan_mcp/mdns_advertiser.py
-index 8e7e81b..c6c7054 100644
+index 8e7e81b..cd28df9 100644
 --- a/gateway/stackchan_mcp/mdns_advertiser.py
 +++ b/gateway/stackchan_mcp/mdns_advertiser.py
 @@ -5,6 +5,7 @@ from __future__ import annotations
@@ -13503,7 +13503,17 @@ index 8e7e81b..c6c7054 100644
  import socket
  import uuid
  from dataclasses import dataclass
-@@ -147,6 +148,17 @@ def _select_advertised_addresses(
+@@ -14,7 +15,8 @@ from typing import Any
+ logger = logging.getLogger(__name__)
+ 
+ SERVICE_TYPE = "_stackchan-mcp._tcp.local."
+-DEFAULT_INSTANCE = "stackchan-mcp"
++# Bacon: a second robot's gateway on the same Mac needs a name of its own (STACKCHAN_MDNS_NAME).
++DEFAULT_INSTANCE = os.environ.get("STACKCHAN_MDNS_NAME", "").strip() or "stackchan-mcp"
+ SERVICE_NAME = f"{DEFAULT_INSTANCE}.{SERVICE_TYPE}"
+ # Stable through address refreshes, distinct across processes and restarts so
+ # stale/renamed instances cannot merge another gateway's A records.
+@@ -147,6 +149,17 @@ def _select_advertised_addresses(
          and any(fnmatchcase(interface.lower(), pattern) for pattern in _NON_LAN_INTERFACE_PATTERNS)
      }
      retained = [address for address in usable if address not in excluded] or usable

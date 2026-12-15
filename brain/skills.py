@@ -49,7 +49,7 @@ def filming() -> bool:
 # a config file or a process argument.
 ROBOT_MCP = json.dumps({"mcpServers": {"lt": {
     "type": "http",
-    "url": "http://127.0.0.1:8767/mcp",
+    "url": os.environ.get("BACON_GATEWAY_MCP", "http://127.0.0.1:8767/mcp"),
     "headersHelper": str(Path(__file__).resolve().parents[1] / "mcp-headers.sh"),
 }}})
 BODY_TOOLS = [

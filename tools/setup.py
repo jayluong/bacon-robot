@@ -16,7 +16,8 @@ Steps, in order (each is skipped when already done):
   5. models     the face-detection model Bacon uses to spot people
   6. hermes     the Hermes profile, when BACON_MIND=hermes
   7. flash      erase the robot on USB and write firmware/ plus its Wi-Fi and token
-  8. services   launchd services com.bacon.gateway, com.bacon.brain (and com.bacon.mind)
+  8. services   launchd services com.bacon.gateway, com.bacon.brain (and com.bacon.mind);
+                a second robot's checkout uses com.bacon.<BACON_INSTANCE>.* (docs/SECOND_ROBOT.md)
   9. robot      wait until the robot connects and report its firmware
 
 Flashing erases the robot. A full backup of what was on it is saved to
@@ -41,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from datetime import date
 from pathlib import Path
@@ -224,7 +226,15 @@ def hermes(env: dict[str, str]) -> bool:
         say("  Hermes is not installed (~/.local/bin/hermes). Bacon will answer with the Claude mind\n"
             "  until it is; install Hermes Agent and run this again.")
         return False
-    run([VENV_PY, ROOT / "tools" / "hermes_setup.py"])
+    # A second robot's checkout has its own profile, API port and tool port (docs/SECOND_ROBOT.md).
+    profile = env.get("BACON_HERMES_PROFILE", "bacon")
+    home = Path.home() / ".hermes" / "profiles" / profile
+    if not home.is_dir():
+        run([hermes_binary(), "profile", "create", profile, "--no-alias"])   # fresh: nothing copied in
+    api_port = urllib.parse.urlsplit(env.get("BACON_HERMES_URL") or "http://127.0.0.1:8643").port or 8643
+    tools_url = f"http://127.0.0.1:{env.get('BACON_TOOLS_PORT', '8774')}/mcp"
+    run([VENV_PY, ROOT / "tools" / "hermes_setup.py", "--home", str(home), "--api-port", str(api_port),
+         "--tools-url", tools_url])
     return True
 
 
@@ -440,11 +450,18 @@ def flash(args, env: dict[str, str], required: bool) -> bool:
 
 
 # 8 ---------------------------------------------------------------------------
+def label(name: str, env: dict[str, str] | None = None) -> str:
+    """The launchd label of one service: com.bacon.<name>, or com.bacon.<instance>.<name>
+    for a second robot's checkout on the same Mac (BACON_INSTANCE in its .env)."""
+    instance = (env if env is not None else read_env()).get("BACON_INSTANCE", "").strip()
+    return f"com.bacon.{instance}.{name}" if instance else f"com.bacon.{name}"
+
+
 def service_plist(label: str, program: list[str], log: str, path_extra: str = "") -> dict:
     home = str(Path.home())
     env = {"PATH": path_extra + "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
            "HOME": home, "LANG": "en_US.UTF-8"}
-    if label != "com.bacon.mind":
+    if not label.endswith(".mind"):
         env["CLAUDE_CONFIG_DIR"] = f"{home}/.bacon/claude"
     return {"Label": label, "ProgramArguments": program, "WorkingDirectory": str(ROOT),
             "EnvironmentVariables": env, "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 10,
@@ -458,24 +475,25 @@ def services(with_mind: bool) -> None:
     (Path.home() / ".bacon" / "claude").mkdir(parents=True, exist_ok=True)
     AGENTS.mkdir(parents=True, exist_ok=True)
     run_py = [str(VENV_PY), str(ROOT / "tools" / "run.py")]
+    gateway, brain, mind = label("gateway"), label("brain"), label("mind")
     plists = {
-        "com.bacon.gateway": service_plist("com.bacon.gateway", run_py + ["gateway"], "gateway.log"),
-        "com.bacon.brain": service_plist("com.bacon.brain", run_py + ["brain"], "brain.log"),
+        gateway: service_plist(gateway, run_py + ["gateway"], "gateway.log"),
+        brain: service_plist(brain, run_py + ["brain"], "brain.log"),
     }
     if with_mind:
-        plists["com.bacon.mind"] = service_plist("com.bacon.mind", [str(ROOT / "tools" / "run-mind.sh")], "mind.log",
-                                                 path_extra=f"{Path.home()}/.local/bin:")
+        plists[mind] = service_plist(mind, [str(ROOT / "tools" / "run-mind.sh")], "mind.log",
+                                     path_extra=f"{Path.home()}/.local/bin:")
     domain = f"gui/{os.getuid()}"
-    labels = ["com.bacon.gateway", "com.bacon.brain", "com.bacon.mind"]
-    for label in labels:  # stop all first, including a mind that is no longer wanted
-        subprocess.run(["launchctl", "bootout", f"{domain}/{label}"], capture_output=True)
-    if not with_mind and (AGENTS / "com.bacon.mind.plist").exists():
-        (AGENTS / "com.bacon.mind.plist").unlink()
-    for label in labels:  # the mind starts last: it waits for the brain's tool port
-        if label not in plists:
+    labels = [gateway, brain, mind]
+    for name in labels:  # stop all first, including a mind that is no longer wanted
+        subprocess.run(["launchctl", "bootout", f"{domain}/{name}"], capture_output=True)
+    if not with_mind and (AGENTS / f"{mind}.plist").exists():
+        (AGENTS / f"{mind}.plist").unlink()
+    for name in labels:  # the mind starts last: it waits for the brain's tool port
+        if name not in plists:
             continue
-        path = AGENTS / f"{label}.plist"
-        path.write_bytes(plistlib.dumps(plists[label]))
+        path = AGENTS / f"{name}.plist"
+        path.write_bytes(plistlib.dumps(plists[name]))
         run(["launchctl", "bootstrap", domain, str(path)])
     say(f"  running: {', '.join(plists)} (logs in logs/)")
 
@@ -520,7 +538,7 @@ def check() -> None:
         ("face model", YUNET.exists()),
         ("hermes", env.get("BACON_MIND") != "hermes" or bool(hermes_binary())),
         ("firmware/", (FIRMWARE / "manifest.json").exists()),
-        ("services", all((AGENTS / f"com.bacon.{n}.plist").exists() for n in ("gateway", "brain"))),
+        ("services", all((AGENTS / f"{label(n)}.plist").exists() for n in ("gateway", "brain"))),
     ]
     for name, ok in rows:
         say(f"  {'ok     ' if ok else 'MISSING'} {name}")

@@ -1,7 +1,7 @@
 """Call one Bacon gateway tool from the shell.
 
 Usage: tok.py <tool> '<json args>'   e.g. tok.py set_volume '{"volume": 90}'
-Uses the always-on gateway at http://127.0.0.1:8767/mcp and STACKCHAN_TOKEN from the project-local .env.
+Uses this checkout's gateway (http://127.0.0.1:8767/mcp, or MCP_HTTP_PORT) and STACKCHAN_TOKEN from the project-local .env.
 """
 import asyncio, json, pathlib, os, sys
 from dotenv import dotenv_values
@@ -18,7 +18,7 @@ if not token:
 
 async def main(tool: str, args: dict) -> None:
     async with streamablehttp_client(
-        "http://127.0.0.1:8767/mcp", headers={"Authorization": f"Bearer {token}"}
+        f"http://127.0.0.1:{env.get('MCP_HTTP_PORT') or '8767'}/mcp", headers={"Authorization": f"Bearer {token}"}
     ) as (r, w, _):
         async with ClientSession(r, w) as s:
             await s.initialize()

@@ -15,6 +15,7 @@ speaker plays), so the brain drives the C-walk itself, one step a beat.
 from __future__ import annotations
 
 import re
+import os
 import tempfile
 import wave
 from pathlib import Path
@@ -24,7 +25,7 @@ BPM = 90
 BARS = 12
 BEAT_S = 60.0 / BPM
 SECONDS = BARS * 4 * BEAT_S          # 32 s
-WAV = Path(tempfile.gettempdir()) / "bacon-gangsta-party.wav"
+WAV = Path(tempfile.gettempdir()) / f"bacon-gangsta-party-{os.environ.get('BACON_BRAIN_PORT', '8771')}.wav"
 
 ASK = re.compile(r"(?i)\b(gangsta|gangster|g[- ]?funk)\s+(party|time)\b|\bcrip[- ]?walk|\bc[- ]walk\b")
 

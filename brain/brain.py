@@ -2604,7 +2604,7 @@ class Brain:
                                                 if Path(p).exists()), "")
         if not ytdlp:
             return "", "video search is not set up (yt-dlp is not installed)"
-        out = Path(tempfile.gettempdir()) / "bacon-video.mp4"
+        out = Path(tempfile.gettempdir()) / f"bacon-video-{PORT}.mp4"
         target = what if what.startswith(("http://", "https://")) else f"ytsearch1:{what}"
         env = dict(os.environ, PATH=os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin")
         # YouTube now needs a JavaScript runtime to unlock its formats; yt-dlp
@@ -2763,7 +2763,7 @@ class Brain:
                 except Exception as exc:
                     log.info("picture skipped (%s): %s", type(exc).__name__, url[:80])
                     continue
-                path = Path(tempfile.gettempdir()) / "bacon-picture.overlay"
+                path = Path(tempfile.gettempdir()) / f"bacon-picture-{PORT}.overlay"
                 path.write_bytes(overlay)
                 # Drawn once the answer has been spoken (speech_done): the
                 # firmware puts the face back on top at every mouth frame,

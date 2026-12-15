@@ -57,10 +57,13 @@ def main():
         raise SystemExit('Add STACKCHAN_ELEVENLABS_KEY and STACKCHAN_ELEVEN_VOICE_OWNER to .env.')
     env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
     env['PYTHONPATH'] = str(ROOT / 'src/gateway')
+    # A second robot's checkout on the same Mac sets its own ports in its .env (docs/SECOND_ROBOT.md).
+    brain_url = f"http://127.0.0.1:{env.get('BACON_BRAIN_PORT', '8771')}"
+    env.setdefault('BACON_GATEWAY_MCP', f"http://127.0.0.1:{env.get('MCP_HTTP_PORT', '8767')}/mcp")
     env.update({'STACKCHAN_TTS_ENGINE': engine, 'STACKCHAN_AUDIO_HOOK_MODE': 'wake',
-                'STACKCHAN_AUDIO_HOOK_URL': 'http://127.0.0.1:8771/wake',
-                'STACKCHAN_EVENTS_HOOK_URL': 'http://127.0.0.1:8771/event',
-                'STACKCHAN_EARS_HOOK_URL': 'http://127.0.0.1:8771/utterance',
+                'STACKCHAN_AUDIO_HOOK_URL': f'{brain_url}/wake',
+                'STACKCHAN_EVENTS_HOOK_URL': f'{brain_url}/event',
+                'STACKCHAN_EARS_HOOK_URL': f'{brain_url}/utterance',
                 'STACKCHAN_EARS': '1', 'STACKCHAN_EARS_MODEL': 'small.en', 'STACKCHAN_LISTEN_GATE': '1'})
     os.chdir(ROOT)
     command = [sys.executable, str(ROOT / 'brain/brain.py')] if mode == 'brain' else [str(Path(sys.executable).parent / 'stackchan-mcp'), 'serve', '--transport', 'streamable-http']
