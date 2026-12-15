@@ -11800,10 +11800,10 @@ index a235f17..dc784b1 100644
      return app
 diff --git a/gateway/stackchan_mcp/ears.py b/gateway/stackchan_mcp/ears.py
 new file mode 100644
-index 0000000..83b53a4
+index 0000000..a8ea5c4
 --- /dev/null
 +++ b/gateway/stackchan_mcp/ears.py
-@@ -0,0 +1,1199 @@
+@@ -0,0 +1,1200 @@
 +"""Always-on ears for Bacon (Mac-side wake word and utterances).
 +
 +The robot's on-chip MultiNet wake word is too weak for a custom English
@@ -12124,9 +12124,10 @@ index 0000000..83b53a4
 +        self.min_dbfs = float(_env_int("STACKCHAN_EARS_MIN_DBFS", -50))
 +        self.max_ms = _env_int("STACKCHAN_EARS_MAX_MS", 15000)
 +        self.buf = array.array("h")
-+        # 900 ms: the detector needs a moment to fire, and a softly spoken "Hey Bacon" can stay
-+        # under it until the louder words after; 450 ms lost the wake phrase (14 Dec 2026).
-+        self.preroll: deque[array.array] = deque(maxlen=30)
++        # 1.5 s: the detector needs a moment to fire, and the voice detector can hold off on
++        # "Hey Bacon" until the words after it. 450 ms, then 900 ms, lost the start of the wake
++        # phrase; the robot's clip began mid-"Bacon" (14 Dec 2026). Whisper's own VAD trims the rest.
++        self.preroll: deque[array.array] = deque(maxlen=50)
 +        self.floor: float | None = None
 +        self.in_speech = False
 +        self.speech_run = 0

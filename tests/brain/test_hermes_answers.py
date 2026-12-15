@@ -99,6 +99,20 @@ class Answers(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rec.get("tools"), ["look", "move_head", "look"])
         self.assertFalse(rec.get("stopped_repeat"))
 
+    async def test_an_announcement_with_no_tool_is_followed_up(self):
+        # 14 Dec 2026: "Starting sentry mode now." and no sentry.
+        self.replies("Starting sentry mode now.", "Sentry on.")
+        _, rec = await self.ask()
+        self.assertTrue(rec.get("nudged"))
+        self.assertIn("called no tool", self.prompts[1])
+
+    async def test_the_promise_pattern(self):
+        from agent import PROMISE
+        for line in ("Writing your sad coffee song now.", "Starting sentry mode now.", "Cooking up a song.", "Drawing it now."):
+            self.assertTrue(PROMISE.match(line), line)
+        for line in ("Tokyo.", "Nothing much.", "Settings are fine.", "Thinking about it, yes."):
+            self.assertFalse(PROMISE.match(line), line)
+
     async def test_a_plain_answer_goes_straight_through(self):
         self.replies("The capital of Japan is Tokyo. Command me anytime!")
         final, rec = await self.ask()

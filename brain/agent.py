@@ -72,8 +72,15 @@ CONNECT_TIMEOUT_S = 45.0
 STRIP_THINK = os.environ.get("BACON_STRIP_THINK", "0") == "1"
 # A reply that only announces an action ("Let me look around."), used to spot a
 # turn where the model stopped before calling the tool.
+# "Starting sentry mode now." with no tool call: no sentry (14 Dec 2026).
 PROMISE = re.compile(r"(?i)^\W*(let me|lemme|let's|checking|looking|searching|taking a look|one sec|hold on|hang on|on it|"
-                     r"give me a (sec|second|moment)|i'?ll (check|look|search|take|find|see|do|go)|i'?m (checking|looking|searching|going to))\b")
+                     r"give me a (sec|second|moment)|i'?ll (check|look|search|take|find|see|do|go|start|set|turn|open|run|play|"
+                     r"switch|arm|keep|save|make|draw|show|put)|i'?m (checking|looking|searching|going to|starting|setting|"
+                     r"turning|opening|running|playing|switching|arming)|starting|turning (on|off)|switching (on|to)|"
+                     r"activating|arming|setting (up|a|the|your)|opening|engaging|entering|going into|here comes|coming (right )?up|"
+                     # "Writing your sad coffee song now." and no song (14 Dec 2026)
+                     r"writing|making|composing|drawing|cooking up|whipping up|working on|putting together|creating|"
+                     r"generating|recording|spinning up|firing up|warming up)\b")
 COMPOSIO_BADGE = Path(__file__).resolve().parent.parent / "avatar" / "overlays" / "composio.overlay"
 CMD_ENV = {**os.environ, "PATH": f"{Path.home()}/.local/bin:{Path.home()}/.codex/bin:/opt/homebrew/bin:/usr/bin:/bin"}
 
