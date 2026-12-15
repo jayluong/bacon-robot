@@ -30,7 +30,9 @@ log = logging.getLogger("bacon.games")
 
 SIMON_ASK = re.compile(r"(?i)\bsimon\s+says?\b.*\b(game|play)\b|\b(play|let'?s|start|game\s+of)\b.*\bsimon\s+says?\b|^\W*simon\s+says?\W*$")
 DOODLE_ASK = re.compile(r"(?i)pictionary|\b(doodle|drawing)\s+(guess|game)\b|\bguess\b.{0,30}\b(drawing|doodle|draw)\w*\b"
-                        r"|\b(draw|doodle)\b.{0,40}\b(i|we)('ll| will)?\s+guess\b")
+                        r"|\b(draw|doodle)\b.{0,40}\b(i|we)('ll| will)?\s+guess\b"
+                        # Whisper hears "let's play pictionary" as "let's play dictionary" (14 Dec 2026).
+                        r"|\b(play|game\s+of)\s+(a\s+(game\s+of\s+)?)?(dictionary|fictionary)\b")
 STOP = re.compile(r"(?i)\b(stop|quit|enough|end the game|game over)\b")
 
 # -- Simon says ---------------------------------------------------------------
@@ -251,10 +253,12 @@ DRAWINGS: dict[str, tuple[list[str], str, list[dict]]] = {
         {"type": "circle", "x": 160, "y": 90, "r": 24, "fill": "gold"},
     ]),
     "apple": ([], "white", [
+        {"type": "ellipse", "x": 160, "y": 205, "rx": 85, "ry": 14, "fill": "gainsboro", "outline": "gainsboro"},
         {"type": "circle", "x": 140, "y": 135, "r": 65, "fill": "red"},
         {"type": "circle", "x": 180, "y": 135, "r": 65, "fill": "red"},
         {"type": "line", "points": [[160, 75], [165, 35]], "width": 7, "color": "saddlebrown"},
         {"type": "ellipse", "x": 190, "y": 45, "rx": 25, "ry": 11, "fill": "green"},
+        {"type": "line", "points": [[168, 47], [212, 43]], "width": 2, "color": "darkgreen"},
         {"type": "ellipse", "x": 130, "y": 110, "rx": 10, "ry": 18, "fill": "mistyrose"},
     ]),
     "umbrella": (["brolly", "parasol"], "lightgray", [
@@ -266,25 +270,32 @@ DRAWINGS: dict[str, tuple[list[str], str, list[dict]]] = {
     ]),
     "boat": (["sailboat", "sail boat", "ship", "yacht"], "skyblue", [
         {"type": "rect", "x": 0, "y": 185, "w": 320, "h": 55, "fill": "royalblue", "outline": "royalblue"},
+        {"type": "circle", "x": 45, "y": 45, "r": 22, "fill": "gold", "outline": "orange"},
         {"type": "polygon", "points": [[60, 160], [260, 160], [225, 200], [95, 200]], "fill": "saddlebrown"},
         {"type": "line", "points": [[160, 160], [160, 30]], "width": 5, "color": "black"},
         {"type": "polygon", "points": [[165, 35], [165, 150], [245, 150]], "fill": "white"},
         {"type": "polygon", "points": [[155, 50], [155, 150], [95, 150]], "fill": "white"},
+        {"type": "polygon", "points": [[160, 28], [188, 36], [160, 44]], "fill": "red"},
     ]),
     "mushroom": (["toadstool"], "honeydew", [
+        {"type": "rect", "x": 0, "y": 205, "w": 320, "h": 35, "fill": "yellowgreen", "outline": "yellowgreen"},
         {"type": "rect", "x": 130, "y": 120, "w": 60, "h": 90, "fill": "wheat", "radius": 15},
         {"type": "polygon", "points": [[50, 130], [70, 75], [115, 40], [160, 30], [205, 40], [250, 75], [270, 130]],
          "fill": "red"},
         {"type": "circle", "x": 120, "y": 80, "r": 14, "fill": "white"},
         {"type": "circle", "x": 175, "y": 60, "r": 12, "fill": "white"},
         {"type": "circle", "x": 220, "y": 100, "r": 13, "fill": "white"},
+        {"type": "circle", "x": 85, "y": 112, "r": 9, "fill": "white"},
     ]),
     "moon": (["crescent", "crescent moon", "half moon"], "midnightblue", [
         {"type": "circle", "x": 50, "y": 50, "r": 3, "fill": "white"},
         {"type": "circle", "x": 260, "y": 190, "r": 3, "fill": "white"},
         {"type": "circle", "x": 280, "y": 40, "r": 2, "fill": "white"},
+        {"type": "circle", "x": 30, "y": 160, "r": 2, "fill": "white"},
         {"type": "circle", "x": 160, "y": 120, "r": 80, "fill": "khaki"},
         {"type": "circle", "x": 200, "y": 100, "r": 70, "fill": "midnightblue", "outline": "midnightblue"},
+        {"type": "circle", "x": 105, "y": 140, "r": 9, "fill": "darkkhaki", "outline": "darkkhaki"},
+        {"type": "circle", "x": 122, "y": 180, "r": 6, "fill": "darkkhaki", "outline": "darkkhaki"},
     ]),
     "spider": (["tarantula"], "white", [
         *[{"type": "line", "points": [[160, 130], [160 + sx * 70, 130 + dy], [160 + sx * 115, 130 + dy + 45]],
@@ -295,8 +306,16 @@ DRAWINGS: dict[str, tuple[list[str], str, list[dict]]] = {
         {"type": "circle", "x": 169, "y": 75, "r": 6, "fill": "red"},
     ]),
     "banana": (["bananas"], "lightcyan", [
+        {"type": "ellipse", "x": 165, "y": 205, "rx": 135, "ry": 24, "fill": "white", "outline": "lightgray", "width": 3},
+        {"type": "line", "points": [[60, 70], [80, 130], [120, 175], [180, 195], [245, 180], [275, 150]],
+         "width": 5, "color": "goldenrod"},
+        {"type": "line", "points": [[85, 65], [100, 110], [130, 145], [180, 165], [240, 160], [275, 150]],
+         "width": 5, "color": "goldenrod"},
         {"type": "polygon", "points": [[60, 70], [80, 130], [120, 175], [180, 195], [245, 180], [275, 150],
                                        [240, 160], [180, 165], [130, 145], [100, 110], [85, 65]], "fill": "gold"},
+        {"type": "line", "points": [[75, 78], [100, 135], [150, 170], [210, 180], [258, 166]], "width": 2, "color": "goldenrod"},
+        {"type": "circle", "x": 150, "y": 164, "r": 4, "fill": "sienna"},
+        {"type": "circle", "x": 205, "y": 176, "r": 3, "fill": "sienna"},
         {"type": "line", "points": [[60, 70], [72, 45]], "width": 9, "color": "saddlebrown"},
         {"type": "circle", "x": 274, "y": 151, "r": 5, "fill": "saddlebrown"},
     ]),

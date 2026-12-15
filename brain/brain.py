@@ -271,7 +271,10 @@ RESUME_S = float(os.environ.get("BACON_RESUME_S", "90"))
 # "Slot machine" / "let's play slots": opened here, not by the model. Qwen said
 # "tap my head to spin" and ended its turn without opening it (5 Dec 2026).
 SLOT_ASK = re.compile(r"(?i)\bslots?(\s+machines?)?\b|\bone[- ]armed bandit\b")
-EIGHT_ASK = re.compile(r"(?i)\b(magic\s+)?(8|eight)[- ]?ball\b")
+# "Magic eight ball", and how Whisper mishears it after "magic": "magic a fall" (14 Dec 2026),
+# "magic 8 bowl", "magic ate ball". The loose forms need "magic", so a plain "ball" is not one.
+EIGHT_ASK = re.compile(r"(?i)\b(magic\s+)?(8|eight)[- ]?ball\b|"
+                       r"\bmagic\s+(?:(?:a|ate|eight|8|the)[\s-]*)?(?:ball|bowl|bull|fall|wall)\b")
 # "Show me a picture of X": the brain finds and draws it. On Hermes the model said
 # "There's a red panda on my screen" without calling show_picture, twice in a row,
 # and the face stayed up (13 Dec 2026).

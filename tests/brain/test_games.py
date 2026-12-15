@@ -156,13 +156,22 @@ class DoodleGuess(unittest.TestCase):
         self.assertIn("snowman", said)
 
 
+class Drawings(unittest.TestCase):
+    def test_every_drawing_takes_at_least_six_steps(self):
+        # Jay, 14 Dec 2026: the banana was three shapes and obvious at once.
+        for word, (_, _, shapes) in games.DRAWINGS.items():
+            self.assertGreaterEqual(len(shapes), 6, word)
+
+
 class Triggers(unittest.TestCase):
     def test_asks(self):
         for q in ("let's play simon says", "Simon says", "play simon says with us"):
             self.assertTrue(games.SIMON_ASK.search(q), q)
-        for q in ("pictionary", "let's play doodle guess", "draw something and we'll guess"):
+        for q in ("pictionary", "let's play doodle guess", "draw something and we'll guess",
+                  "Hey bacon, let's play dictionary", "can we play a game of dictionary"):
             self.assertTrue(games.DOODLE_ASK.search(q), q)
-        for q in ("draw me a cat", "what did simon say about the meeting"):
+        for q in ("draw me a cat", "what did simon say about the meeting", "look it up in the dictionary",
+                  "what does the dictionary say about play"):
             self.assertFalse(games.SIMON_ASK.search(q) or games.DOODLE_ASK.search(q), q)
 
 
