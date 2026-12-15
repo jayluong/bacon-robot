@@ -107,5 +107,18 @@ class TouchOrCard(unittest.IsolatedAsyncioTestCase):
         b.start_turn.assert_called_once()
 
 
+class BusyReader(unittest.IsolatedAsyncioTestCase):
+    async def test_a_poll_held_back_for_a_card_transfer_keeps_the_reader_ready(self):
+        b = brain.Brain()
+
+        async def call(mcp, tool, **args):
+            return {"ok": False, "error": "busy"}
+        b.call = call
+        b.characters.reader = characters.nfc.Reader(call)
+        b.characters.reader.ready = True
+        self.assertIsNone(await b.characters.look("mcp"))
+        self.assertTrue(b.characters.reader.ready)
+
+
 if __name__ == "__main__":
     unittest.main()

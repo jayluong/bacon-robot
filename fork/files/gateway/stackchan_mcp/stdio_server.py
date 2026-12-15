@@ -1363,15 +1363,38 @@ async def _dispatch_mcp_tool(
         ]
 
     esp32_name, esp32_args = tool_map[name]
-    if name == "take_photo":
-        # Bacon: never let the viewfinder task and a photo capture hit
-        # the camera at once. Stop the viewfinder, let its last frame land.
+    if name == "nfc_run":
+        # Bacon: no NFC poll during a card transfer (sd_cache.transfer_busy).
+        from . import sd_cache
+
+        if sd_cache.transfer_busy():
+            return [TextContent(type="text", text=json.dumps({"ok": False, "error": "busy"}))]
+        sd_cache.nfc_in_flight += 1
         try:
-            await gateway.esp32.call_tool("self.camera.preview", {"seconds": 0, "restore": False})
-            await asyncio.sleep(0.35)
-        except Exception:
-            pass
-    result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
+            result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
+        finally:
+            sd_cache.nfc_in_flight -= 1
+    elif name == "sd":
+        # Bacon: any card work keeps NFC polls off the robot too (sd_cache.transfer_busy).
+        from . import sd_cache
+
+        sd_cache.card_ops += 1
+        try:
+            await sd_cache._nfc_clear()
+            result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
+        finally:
+            sd_cache.card_ops -= 1
+            sd_cache._transfer_done()
+    else:
+        if name == "take_photo":
+            # Bacon: never let the viewfinder task and a photo capture hit
+            # the camera at once. Stop the viewfinder, let its last frame land.
+            try:
+                await gateway.esp32.call_tool("self.camera.preview", {"seconds": 0, "restore": False})
+                await asyncio.sleep(0.35)
+            except Exception:
+                pass
+        result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
 
     if error:
         return [

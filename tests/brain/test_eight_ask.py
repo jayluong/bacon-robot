@@ -26,5 +26,18 @@ class EightAsk(unittest.TestCase):
         self.assertGreaterEqual(len(rest.split()), 3)
 
 
+class LightShowAsk(unittest.TestCase):
+    def test_heard_forms(self):
+        for said, pattern in (("Rainbow Light Show.", "rainbow"), ("Firelight Show.", "fire"), ("rainbow like show", "rainbow"),
+                              ("do a light show", None), ("police lights show", "police")):
+            m = brain.LIGHT_SHOW_ASK.search(said)
+            self.assertTrue(m, said)
+            self.assertEqual((m.group("p") or m.group("q") or "").lower() or None, pattern, said)
+
+    def test_ordinary_talk(self):
+        for said in ("I'd like show tickets", "the lights are too bright", "what a show"):
+            self.assertFalse(brain.LIGHT_SHOW_ASK.search(said), said)
+
+
 if __name__ == "__main__":
     unittest.main()

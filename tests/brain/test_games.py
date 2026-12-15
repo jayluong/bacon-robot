@@ -215,6 +215,32 @@ class KeepPhotoWithoutCard(unittest.TestCase):
             self.assertEqual(Path(kept).read_bytes(), b"jpeg")
 
 
+class KeepPhotoWithCard(unittest.TestCase):
+    """14 Dec 2026: downloads from the card restarted the robot, so nothing is downloaded."""
+
+    def test_saved_on_the_card_and_the_computer_copy_is_a_plain_photo(self):
+        import sdcard
+        with tempfile.TemporaryDirectory() as d:
+            shot = Path(d) / "shot.jpg"
+            shot.write_bytes(b"jpeg")
+            tools = []
+
+            async def call(mcp, tool, /, **args):
+                tools.append(tool if tool != "sd" else f"sd {args.get('op')}")
+                if tool == "sd":
+                    return {"ok": True, "path": f"p/{args['name']}.jpg"}
+                if tool == "take_photo":
+                    return {"ok": True, "image_path": str(shot)}
+                return {"ok": True}
+            with mock.patch.object(sdcard, "PHOTOS", Path(d) / "photos"), \
+                    mock.patch.object(sdcard, "_sd", lambda call, mcp, **a: call(mcp, "sd", **a)):
+                kept = asyncio.run(sdcard.keep_photo(call, "mcp", "us"))
+                synced = asyncio.run(sdcard.sync_photos(call, "mcp"))
+            self.assertEqual(tools, ["sd photo", "take_photo"])
+            self.assertTrue(Path(kept).name.startswith("card-keep-"), kept)
+            self.assertEqual(synced, 0)
+
+
 class PictureRoute(unittest.TestCase):
     """"Show me a picture of X" is handled by the brain, not the model."""
 

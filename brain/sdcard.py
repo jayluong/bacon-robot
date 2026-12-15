@@ -58,16 +58,18 @@ async def keep_photo(call, mcp, label: str = "") -> str:
     safe = "".join(c for c in label.lower().replace(" ", "-") if c.isalnum() or c == "-")[:30]
     name = f"keep-{stamp}" + (f"-{safe}" if safe else "")
     shot = await _sd(call, mcp, op="photo", name=name)
-    if shot.get("ok"):
-        return await _bring_home(call, mcp, shot["path"])
-    # No card (a new robot has none): keep an ordinary photo on the computer instead.
-    log.info("keep photo: %s; keeping it on the computer", shot.get("error"))
+    if not shot.get("ok"):
+        # No card (a new robot has none): keep an ordinary photo on the computer instead.
+        log.info("keep photo: %s; keeping it on the computer", shot.get("error"))
+    # The computer's copy is a second, ordinary photo taken straight after, not a download
+    # from the card: downloads from the card restarted the robot (interrupt watchdog) about
+    # one time in five on 14 Dec 2026, while saving to the card never did.
     photo = await call(mcp, "take_photo", question=label or "a photo to keep")
     src = Path(photo.get("image_path") or "")
     if not photo.get("image_path") or not src.is_file():
-        return ""
+        return shot.get("path", "") if shot.get("ok") else ""
     PHOTOS.mkdir(parents=True, exist_ok=True)
-    dest = PHOTOS / f"{name}.jpg"
+    dest = PHOTOS / (f"card-{name}.jpg" if shot.get("ok") else f"{name}.jpg")
     shutil.copyfile(src, dest)
     return str(dest)
 
@@ -97,7 +99,10 @@ async def _bring_home(call, mcp, card_path: str) -> str:
 
 
 async def sync_photos(call, mcp) -> int:
-    """Copy card photos that are not in photos/ yet. Returns how many came over."""
+    """Copy card photos that are not in photos/ yet. Returns how many came over.
+    Off unless BACON_SD_SYNC=1: card downloads restarted the robot (see keep_photo)."""
+    if os.environ.get("BACON_SD_SYNC", "0") != "1":
+        return 0
     listing = await _sd(call, mcp, op="list", path="p")
     if not listing.get("ok"):
         return 0

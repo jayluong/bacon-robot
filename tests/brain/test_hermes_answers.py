@@ -71,6 +71,34 @@ class Answers(unittest.IsolatedAsyncioTestCase):
         await self.ask()
         self.assertEqual(self.said, ["Let me look.", "Tokyo."])
 
+    async def test_a_second_look_from_the_same_spot_ends_the_answer(self):
+        stopped = []
+        self.mind.interrupt_quietly = mock.AsyncMock(side_effect=lambda: stopped.append(1))
+
+        async def run(prompt, on_delta, on_tool):
+            await on_tool("look")
+            await on_delta("It's dark over here. ")
+            await on_tool("look")                  # no head move in between
+            await on_delta("Still dark. ")
+            return ""
+        self.mind._run = run
+        _, rec = await self.ask()
+        self.assertEqual(self.said, ["It's dark over here."])
+        self.assertTrue(stopped and rec.get("stopped_repeat"))
+
+    async def test_looking_again_after_aiming_is_fine(self):
+        async def run(prompt, on_delta, on_tool):
+            await on_tool("look")
+            await on_delta("Too dark. ")
+            await on_tool("move_head")
+            await on_tool("look")
+            await on_delta("A mug. ")
+            return ""
+        self.mind._run = run
+        _, rec = await self.ask()
+        self.assertEqual(rec.get("tools"), ["look", "move_head", "look"])
+        self.assertFalse(rec.get("stopped_repeat"))
+
     async def test_a_plain_answer_goes_straight_through(self):
         self.replies("The capital of Japan is Tokyo. Command me anytime!")
         final, rec = await self.ask()

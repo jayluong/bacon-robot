@@ -155,6 +155,8 @@ class Characters:
                 self.reader = nfc.Reader(self.brain.call)
             try:
                 uid = await self.reader.poll(mcp)
+            except nfc.Busy:
+                return None                        # skipped while a card transfer runs
             except Exception as exc:
                 log.debug("nfc look: %s", exc)
                 self.reader.ready = False

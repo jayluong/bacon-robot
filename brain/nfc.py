@@ -184,6 +184,10 @@ def uid_text(uid: list[int]) -> str:
 
 # -- the reader -----------------------------------------------------------------
 
+class Busy(RuntimeError):
+    """The gateway held the poll back (a card transfer is running); the reader is fine."""
+
+
 class Reader:
     """Polls for a type A card through a robot MCP session."""
 
@@ -193,6 +197,8 @@ class Reader:
 
     async def run(self, mcp, script: list[int]) -> list[list[int]]:
         r = await self.call(mcp, "nfc_run", script=script)
+        if r.get("error") == "busy":
+            raise Busy("card transfer")
         if not r.get("ok"):
             raise RuntimeError(f"nfc: {r.get('error', r)} at step {r.get('step')}")
         return r.get("reads", [])

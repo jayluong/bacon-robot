@@ -271,6 +271,11 @@ RESUME_S = float(os.environ.get("BACON_RESUME_S", "90"))
 # "Slot machine" / "let's play slots": opened here, not by the model. Qwen said
 # "tap my head to spin" and ended its turn without opening it (5 Dec 2026).
 SLOT_ASK = re.compile(r"(?i)\bslots?(\s+machines?)?\b|\bone[- ]armed bandit\b")
+# "Rainbow light show", and how Whisper hears it: "Firelight Show", "rainbow like show" (14 Dec 2026).
+# The model once answered "fire light show" with a stage direction and no show at all.
+LIGHT_SHOW_ASK = re.compile(r"(?i)\b(?:(?P<p>rainbow|police|fire|ocean|party|heartbeat|sparkle|disco)\s*)?"
+                            r"(?:lights?|lite)\s*-?\s*shows?\b"
+                            r"|\b(?P<q>rainbow|police|fire|ocean|party|heartbeat|sparkle|disco)\s*like\s*shows?\b")
 # "Magic eight ball", and how Whisper mishears it after "magic": "magic a fall" (14 Dec 2026),
 # "magic 8 bowl", "magic ate ball". The loose forms need "magic", so a plain "ball" is not one.
 EIGHT_ASK = re.compile(r"(?i)\b(magic\s+)?(8|eight)[- ]?ball\b|"
@@ -2467,6 +2472,18 @@ class Brain:
                     await self.express(mcp, "slot_already")
                 rounds[-1]["answer"] = "(slot machine)"
                 last_route = "slot"
+                break
+            show = LIGHT_SHOW_ASK.search(question)
+            if (show and len(question.split()) <= 10 and not NOT_A_REQUEST.match(question)
+                    and not re.search(r"(?i)\b(stop|end|off|enough|cancel)\b", question)
+                    and getattr(self, "fun", None) is not None):
+                pattern = (show.group("p") or show.group("q") or random.choice(fun.PATTERNS)).lower()
+                pattern = "party" if pattern == "disco" else pattern
+                rounds.append({"question": question, "route": "light_show"})
+                self.fun.light_show(pattern, 30)
+                await self.express(mcp, "light_show", pattern=pattern.capitalize())
+                rounds[-1]["answer"] = f"(light show: {pattern})"
+                last_route = "light_show"
                 break
             pic = PICTURE_ASK.match(question)
             if pic and len(question.split()) <= 16 and getattr(self, "overlays", None):

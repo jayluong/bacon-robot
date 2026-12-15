@@ -314,7 +314,10 @@ class HermesAgent(claude_agent.Agent):
                 started()
                 await emit(chunker.flush())                  # the line before the tool call
                 used = round_rec.get("tools", [])
-                if not looping and ((pending and name in used and name not in AGAIN_OK) or used.count(name) >= TOOL_MAX):
+                # Look again only after aiming somewhere new: a second photo from the same spot,
+                # taken while he still talked about the first, held the camera 8 s (14 Dec 2026).
+                same_view = name == "look" and used[-1:] == ["look"]
+                if not looping and ((pending and (name in used and name not in AGAIN_OK or same_view)) or used.count(name) >= TOOL_MAX):
                     # He made the sound, said his line, and is making the same sound again (10 Dec 2026).
                     looping = True
                     round_rec["stopped_repeat"] = True

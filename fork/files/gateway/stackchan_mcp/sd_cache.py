@@ -36,6 +36,33 @@ NAME = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 KINDS = ("p", "s")  # photos, soul backups
 
 _lock = asyncio.Lock()  # one card transfer at a time (the robot runs one job)
+# An NFC poll (nfc_run, I2C) during a card download hung the robot until it restarted: the
+# first download with polls every 0.7 s, against 6 of 6 fine without (14 Dec 2026). Until
+# the firmware keeps them apart, the gateway refuses NFC polls during a transfer and a moment after.
+_after_transfer = 0.0
+TRANSFER_TAIL_S = 4.0
+
+
+card_ops = 0        # "sd" tool calls (photo, list, delete...) on their way to the robot
+
+
+def transfer_busy() -> bool:
+    """Card work is running or has just ended: keep NFC polls off the robot."""
+    return _lock.locked() or card_ops > 0 or time.monotonic() < _after_transfer
+
+
+nfc_in_flight = 0   # nfc_run calls on their way to the robot (stdio_server counts them)
+
+
+async def _nfc_clear(limit_s: float = 2.0) -> None:
+    end = time.monotonic() + limit_s
+    while nfc_in_flight > 0 and time.monotonic() < end:
+        await asyncio.sleep(0.05)
+
+
+def _transfer_done() -> None:
+    global _after_transfer
+    _after_transfer = time.monotonic() + TRANSFER_TAIL_S
 _card: dict[str, Any] = {"mounted": None, "checked": 0.0}
 
 
@@ -135,10 +162,15 @@ async def robot_has(gateway: Any, rel: str) -> bool:
     return bool(reply.get("exists"))
 
 
-async def _wait_job(gateway: Any, path: str, limit_s: float) -> dict:
+async def _wait_job(gateway: Any, path: str, limit_s: float, landed: Path | None = None) -> dict:
     end = time.monotonic() + limit_s
     while time.monotonic() < end:
         await asyncio.sleep(1.0)
+        if landed is not None and landed.exists():
+            # The whole upload is here (handle_in renames it only when complete). The robot
+            # restarted right after sending a kept photo and never said "done"; waiting on
+            # it held the brain for two minutes (14 Dec 2026).
+            return {"path": path, "state": "done"}
         job = await robot_sd(gateway, op="job", timeout=8)
         if job.get("path") == path and job.get("state") in ("done", "failed"):
             return job
@@ -158,6 +190,7 @@ async def push(gateway: Any, key: str, rel: str | None = None) -> bool:
         if await robot_has(gateway, rel):
             return True
         size = path.stat().st_size
+        await _nfc_clear()
         url = f"{gateway.avatar_set_base_url}/sd_blob/{key}"
         for attempt in range(30):  # the robot may be busy with another transfer
             reply = await robot_sd(gateway, op="fetch", url=url, path=rel, size=size, sha256=key)
@@ -167,7 +200,10 @@ async def push(gateway: Any, key: str, rel: str | None = None) -> bool:
         if not reply.get("ok"):
             logger.info("sd: fetch %s refused: %s", rel, reply.get("error"))
             return False
-        job = await _wait_job(gateway, rel, limit_s=60 + size / 100_000)
+        try:
+            job = await _wait_job(gateway, rel, limit_s=60 + size / 100_000)
+        finally:
+            _transfer_done()
         ok = job.get("state") == "done"
         logger.info("sd: %s %s (%d KB)%s", "stored" if ok else "could not store", rel, size // 1024,
                     "" if ok else f": {job.get('error')}")
@@ -181,14 +217,19 @@ async def pull(gateway: Any, rel: str, kind: str, name: str, limit_s: float = 12
     if not await _video_quiet():
         logger.info("sd: %s waits: a video is playing", rel)
         return None
+    dest = INBOX / kind / name
     async with _lock:
+        dest.unlink(missing_ok=True)   # an old copy must not pass for this upload
+        await _nfc_clear()
         url = f"{gateway.avatar_set_base_url}/sd_in/{kind}/{name}"
         reply = await robot_sd(gateway, op="upload", path=rel, url=url)
         if not reply.get("ok"):
             logger.info("sd: upload %s refused: %s", rel, reply.get("error"))
             return None
-        job = await _wait_job(gateway, rel, limit_s)
-    dest = INBOX / kind / name
+        try:
+            job = await _wait_job(gateway, rel, limit_s, landed=dest)
+        finally:
+            _transfer_done()
     return dest if job.get("state") == "done" and dest.exists() else None
 
 

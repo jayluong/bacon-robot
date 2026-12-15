@@ -214,6 +214,11 @@ LINES = {
         ("", "Casino Bacon is open! {coins} coins. Tap my head to spin!"),
         ("", "Step right up! {coins} coins. Tap my head to spin!"),
     ]),
+    "light_show": ("excited", [
+        ("", "{pattern} mode! Thirty seconds of it."),
+        ("", "{pattern} lights, coming right up."),
+        ("", "Showtime. {pattern}!"),
+    ]),
     "slot_already": ("excited", [
         ("", "Already open! Tap my head to spin."),
     ]),

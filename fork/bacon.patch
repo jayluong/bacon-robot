@@ -13548,10 +13548,10 @@ index 8e7e81b..cd28df9 100644
              address != preferred_address,
 diff --git a/gateway/stackchan_mcp/sd_cache.py b/gateway/stackchan_mcp/sd_cache.py
 new file mode 100644
-index 0000000..d5e5857
+index 0000000..16fea77
 --- /dev/null
 +++ b/gateway/stackchan_mcp/sd_cache.py
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,269 @@
 +"""Bacon: the robot's microSD card, seen from the gateway.
 +
 +Heavy things that come out the same every time (video frame files, face
@@ -13590,6 +13590,33 @@ index 0000000..d5e5857
 +KINDS = ("p", "s")  # photos, soul backups
 +
 +_lock = asyncio.Lock()  # one card transfer at a time (the robot runs one job)
++# An NFC poll (nfc_run, I2C) during a card download hung the robot until it restarted: the
++# first download with polls every 0.7 s, against 6 of 6 fine without (14 Dec 2026). Until
++# the firmware keeps them apart, the gateway refuses NFC polls during a transfer and a moment after.
++_after_transfer = 0.0
++TRANSFER_TAIL_S = 4.0
++
++
++card_ops = 0        # "sd" tool calls (photo, list, delete...) on their way to the robot
++
++
++def transfer_busy() -> bool:
++    """Card work is running or has just ended: keep NFC polls off the robot."""
++    return _lock.locked() or card_ops > 0 or time.monotonic() < _after_transfer
++
++
++nfc_in_flight = 0   # nfc_run calls on their way to the robot (stdio_server counts them)
++
++
++async def _nfc_clear(limit_s: float = 2.0) -> None:
++    end = time.monotonic() + limit_s
++    while nfc_in_flight > 0 and time.monotonic() < end:
++        await asyncio.sleep(0.05)
++
++
++def _transfer_done() -> None:
++    global _after_transfer
++    _after_transfer = time.monotonic() + TRANSFER_TAIL_S
 +_card: dict[str, Any] = {"mounted": None, "checked": 0.0}
 +
 +
@@ -13689,10 +13716,15 @@ index 0000000..d5e5857
 +    return bool(reply.get("exists"))
 +
 +
-+async def _wait_job(gateway: Any, path: str, limit_s: float) -> dict:
++async def _wait_job(gateway: Any, path: str, limit_s: float, landed: Path | None = None) -> dict:
 +    end = time.monotonic() + limit_s
 +    while time.monotonic() < end:
 +        await asyncio.sleep(1.0)
++        if landed is not None and landed.exists():
++            # The whole upload is here (handle_in renames it only when complete). The robot
++            # restarted right after sending a kept photo and never said "done"; waiting on
++            # it held the brain for two minutes (14 Dec 2026).
++            return {"path": path, "state": "done"}
 +        job = await robot_sd(gateway, op="job", timeout=8)
 +        if job.get("path") == path and job.get("state") in ("done", "failed"):
 +            return job
@@ -13712,6 +13744,7 @@ index 0000000..d5e5857
 +        if await robot_has(gateway, rel):
 +            return True
 +        size = path.stat().st_size
++        await _nfc_clear()
 +        url = f"{gateway.avatar_set_base_url}/sd_blob/{key}"
 +        for attempt in range(30):  # the robot may be busy with another transfer
 +            reply = await robot_sd(gateway, op="fetch", url=url, path=rel, size=size, sha256=key)
@@ -13721,7 +13754,10 @@ index 0000000..d5e5857
 +        if not reply.get("ok"):
 +            logger.info("sd: fetch %s refused: %s", rel, reply.get("error"))
 +            return False
-+        job = await _wait_job(gateway, rel, limit_s=60 + size / 100_000)
++        try:
++            job = await _wait_job(gateway, rel, limit_s=60 + size / 100_000)
++        finally:
++            _transfer_done()
 +        ok = job.get("state") == "done"
 +        logger.info("sd: %s %s (%d KB)%s", "stored" if ok else "could not store", rel, size // 1024,
 +                    "" if ok else f": {job.get('error')}")
@@ -13735,14 +13771,19 @@ index 0000000..d5e5857
 +    if not await _video_quiet():
 +        logger.info("sd: %s waits: a video is playing", rel)
 +        return None
++    dest = INBOX / kind / name
 +    async with _lock:
++        dest.unlink(missing_ok=True)   # an old copy must not pass for this upload
++        await _nfc_clear()
 +        url = f"{gateway.avatar_set_base_url}/sd_in/{kind}/{name}"
 +        reply = await robot_sd(gateway, op="upload", path=rel, url=url)
 +        if not reply.get("ok"):
 +            logger.info("sd: upload %s refused: %s", rel, reply.get("error"))
 +            return None
-+        job = await _wait_job(gateway, rel, limit_s)
-+    dest = INBOX / kind / name
++        try:
++            job = await _wait_job(gateway, rel, limit_s, landed=dest)
++        finally:
++            _transfer_done()
 +    return dest if job.get("state") == "done" and dest.exists() else None
 +
 +
@@ -14153,7 +14194,7 @@ index 0000000..5d0540b
 +        gateway._speaker = speaker
 +    return speaker
 diff --git a/gateway/stackchan_mcp/stdio_server.py b/gateway/stackchan_mcp/stdio_server.py
-index e24414a..7a50158 100644
+index e24414a..14871df 100644
 --- a/gateway/stackchan_mcp/stdio_server.py
 +++ b/gateway/stackchan_mcp/stdio_server.py
 @@ -7,10 +7,12 @@ Each tool call is relayed to the connected ESP32 device.
@@ -14437,22 +14478,47 @@ index e24414a..7a50158 100644
      if name not in tool_map:
          return [
              TextContent(
-@@ -1193,6 +1363,14 @@ async def _dispatch_mcp_tool(
+@@ -1193,7 +1363,38 @@ async def _dispatch_mcp_tool(
          ]
  
      esp32_name, esp32_args = tool_map[name]
-+    if name == "take_photo":
-+        # Bacon: never let the viewfinder task and a photo capture hit
-+        # the camera at once. Stop the viewfinder, let its last frame land.
+-    result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
++    if name == "nfc_run":
++        # Bacon: no NFC poll during a card transfer (sd_cache.transfer_busy).
++        from . import sd_cache
++
++        if sd_cache.transfer_busy():
++            return [TextContent(type="text", text=json.dumps({"ok": False, "error": "busy"}))]
++        sd_cache.nfc_in_flight += 1
 +        try:
-+            await gateway.esp32.call_tool("self.camera.preview", {"seconds": 0, "restore": False})
-+            await asyncio.sleep(0.35)
-+        except Exception:
-+            pass
-     result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
++            result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
++        finally:
++            sd_cache.nfc_in_flight -= 1
++    elif name == "sd":
++        # Bacon: any card work keeps NFC polls off the robot too (sd_cache.transfer_busy).
++        from . import sd_cache
++
++        sd_cache.card_ops += 1
++        try:
++            await sd_cache._nfc_clear()
++            result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
++        finally:
++            sd_cache.card_ops -= 1
++            sd_cache._transfer_done()
++    else:
++        if name == "take_photo":
++            # Bacon: never let the viewfinder task and a photo capture hit
++            # the camera at once. Stop the viewfinder, let its last frame land.
++            try:
++                await gateway.esp32.call_tool("self.camera.preview", {"seconds": 0, "restore": False})
++                await asyncio.sleep(0.35)
++            except Exception:
++                pass
++        result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
  
      if error:
-@@ -1338,6 +1516,56 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+         return [
+@@ -1338,6 +1539,56 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                      "required": ["question"],
                  },
              ),
@@ -14509,7 +14575,7 @@ index e24414a..7a50158 100644
              Tool(
                  name="set_volume",
                  description="Set the speaker volume (0-100).",
-@@ -1695,6 +1923,43 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -1695,6 +1946,43 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                  ),
                  inputSchema={"type": "object", "properties": {}},
              ),
@@ -14553,7 +14619,7 @@ index e24414a..7a50158 100644
              Tool(
                  name="gateway_config_get",
                  description=(
-@@ -2370,6 +2635,107 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2370,6 +2658,107 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                  ),
                  inputSchema={"type": "object", "properties": {}},
              ),
@@ -14661,7 +14727,7 @@ index e24414a..7a50158 100644
              Tool(
                  name="say",
                  description=(
-@@ -2537,6 +2903,11 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2537,6 +2926,11 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                  inputSchema={
                      "type": "object",
                      "properties": {
@@ -14673,7 +14739,7 @@ index e24414a..7a50158 100644
                          "motion_intensity": {
                              "type": "number",
                              "default": 0.5,
-@@ -2803,6 +3174,27 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2803,6 +3197,27 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                      "required": ["addr", "bytes"],
                  },
              ),
@@ -14701,7 +14767,7 @@ index e24414a..7a50158 100644
              Tool(
                  name="i2c_write_read",
                  description=(
-@@ -2891,7 +3283,7 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2891,7 +3306,7 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                          },
                          "mode": {
                              "type": "string",
@@ -14710,7 +14776,7 @@ index e24414a..7a50158 100644
                              "description": (
                                  "'layered' (14 frames, ~525 KB) or "
                                  "'matrix' (90 frames, ~3.3 MB)."
-@@ -2907,6 +3299,14 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2907,6 +3322,14 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                              "minimum": 5.0,
                              "maximum": 300.0,
                          },
@@ -14725,7 +14791,7 @@ index e24414a..7a50158 100644
                      },
                      "required": ["archive_path", "mode"],
                  },
-@@ -2919,7 +3319,14 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2919,7 +3342,14 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
      ) -> list[TextContent | ImageContent]:
          """Handle a tool call by relaying to ESP32."""
          arguments = arguments or {}
