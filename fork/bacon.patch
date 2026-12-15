@@ -9249,7 +9249,7 @@ index 0000000..b70935c
 +void SdRescueAtBoot(Display* display);
 +void StartSdRescueSaver();
 diff --git a/firmware/main/boards/stackchan/stackchan.cc b/firmware/main/boards/stackchan/stackchan.cc
-index 8e9600b..0f7f545 100644
+index 8e9600b..708b0af 100644
 --- a/firmware/main/boards/stackchan/stackchan.cc
 +++ b/firmware/main/boards/stackchan/stackchan.cc
 @@ -32,6 +32,7 @@ static inline bool ServoWritePosOk(int r) { return r > 0; }
@@ -9464,7 +9464,17 @@ index 8e9600b..0f7f545 100644
  class StackChanBoard : public WifiBoard {
  private:
      // Internal I2C bus (shared by AXP2101 / AW9523 / FT6336 / PY32 / Si12T /
-@@ -680,6 +841,12 @@ private:
+@@ -621,6 +782,9 @@ private:
+     // External I2C bus dedicated to Grove Port A. Exposed through self.i2c.*
+     // MCP tools so the gateway can drive attached M5Stack Unit modules.
+     i2c_master_bus_handle_t port_a_i2c_bus_;
++    // Bacon: the body's ST25R3916 NFC reader at 0x50 on the internal bus
++    // (self.nfc.run). Added on first use and kept.
++    i2c_master_dev_handle_t nfc_dev_ = nullptr;
+     // Port B WS2812 generic strip state (driven from MCP tools self.port_b.ws2812.*).
+     // Independent from the on-board PY32-driven 12-LED base strip (self.led.*),
+     // which uses I2C -> PY32 internal WS2812 engine. The two paths share no
+@@ -680,6 +844,12 @@ private:
      // board's constructor completes. avatar_init_timer_ retries every 500 ms
      // until the screen is ready, then stops itself.
      lv_obj_t* avatar_img_ = nullptr;
@@ -9477,7 +9487,7 @@ index 8e9600b..0f7f545 100644
      esp_timer_handle_t avatar_init_timer_ = nullptr;
      std::string current_avatar_face_ = "idle";
  
-@@ -695,6 +862,103 @@ private:
+@@ -695,6 +865,103 @@ private:
      // override). See docs/intent/stackchan_avatar_pipeline.md in the
      // SAIVerse repository.
      AvatarSet avatar_set_;
@@ -9581,7 +9591,7 @@ index 8e9600b..0f7f545 100644
  
      // ---- Avatar rendering state (Phase 4.5-a) -----------------------------
      //
-@@ -808,7 +1072,10 @@ private:
+@@ -808,7 +1075,10 @@ private:
          TAP,
          STROKE,
      };
@@ -9593,7 +9603,7 @@ index 8e9600b..0f7f545 100644
      static constexpr int TAP_MAX_MS       = 400;
      static constexpr int STROKE_MIN_MS    = 400;  // was 600; lowered because
                                                    // finger-glide between zones
-@@ -833,6 +1100,9 @@ private:
+@@ -833,6 +1103,9 @@ private:
      std::atomic<bool> touch_sensor_enabled_{true};
      std::unique_ptr<Si12T> si12t_;
      bool si12t_ok_ = false;
@@ -9603,7 +9613,7 @@ index 8e9600b..0f7f545 100644
      esp_timer_handle_t touch_poll_timer_ = nullptr;
      esp_timer_handle_t touch_revert_timer_ = nullptr;
  
-@@ -842,6 +1112,8 @@ private:
+@@ -842,6 +1115,8 @@ private:
      bool touch_pressed_pending_ = false;       // candidate awaiting confirm
      int  touch_pending_count_ = 0;             // consecutive samples matching
      uint64_t touch_press_start_us_ = 0;        // when pressed_prev_ went true
@@ -9612,7 +9622,7 @@ index 8e9600b..0f7f545 100644
      uint64_t cooldown_until_us_ = 0;           // ignore press until this ts
  
      // Last reported event for MCP get_touch_state.
-@@ -919,6 +1191,11 @@ private:
+@@ -919,6 +1194,11 @@ private:
      SemaphoreHandle_t motion_mutex_ = nullptr;     // protects AxisMotion fields
      SemaphoreHandle_t scs_bus_mutex_ = nullptr;    // serializes UART access (WritePos/ReadPos)
      std::unique_ptr<MotionDriver> motion_driver_;
@@ -9624,7 +9634,7 @@ index 8e9600b..0f7f545 100644
      TaskHandle_t servo_task_handle_ = nullptr;
      uint32_t last_motion_end_ms_ = 0;              // ServoTask-private
      bool last_motion_end_valid_ = false;           // ServoTask-private
-@@ -2111,7 +2388,7 @@ private:
+@@ -2111,7 +2391,7 @@ private:
                      // same-old-position StartMove would no-op-skip on the
                      // stale current_deg and silently drop the recovery
                      // request — exactly the degraded-bus condition this
@@ -9633,7 +9643,7 @@ index 8e9600b..0f7f545 100644
                      // target retry forces a fresh dispatch and either
                      // confirms (FinishDispatch write_ok clears the flag)
                      // or surfaces another failure.
-@@ -2710,6 +2987,136 @@ private:
+@@ -2710,6 +2990,136 @@ private:
          return ESP_OK;
      }
  
@@ -9770,7 +9780,7 @@ index 8e9600b..0f7f545 100644
      void I2cDetect() {
          uint8_t address;
          printf("     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f\r\n");
-@@ -2978,6 +3385,11 @@ private:
+@@ -2978,6 +3388,11 @@ private:
          if (display_ == nullptr) {
              return;
          }
@@ -9782,7 +9792,7 @@ index 8e9600b..0f7f545 100644
          if (listening_indicator_visible_.load(std::memory_order_acquire) ==
              is_listening) {
              return;
-@@ -3013,6 +3425,7 @@ private:
+@@ -3013,6 +3428,7 @@ private:
          }
          was_listening = is_listening;
          if (is_listening && listening_started_ms != 0 &&
@@ -9790,7 +9800,7 @@ index 8e9600b..0f7f545 100644
              (now_ms - listening_started_ms) > LISTEN_TIMEOUT_MS) {
              ESP_LOGI(TAG, "Listening timeout reached (%d ms) -> StopListening",
                       (int)(now_ms - listening_started_ms));
-@@ -3023,8 +3436,18 @@ private:
+@@ -3023,8 +3439,18 @@ private:
  
          ft6336_->UpdateTouchPoint();
          auto& touch_point = ft6336_->GetTouchPoint();
@@ -9809,7 +9819,7 @@ index 8e9600b..0f7f545 100644
          }
  
          // 检测触摸开始
-@@ -3053,6 +3476,23 @@ private:
+@@ -3053,6 +3479,23 @@ private:
              int64_t touch_duration = now_ms - touch_start_time;
              last_release_ms = now_ms;
  
@@ -9833,7 +9843,7 @@ index 8e9600b..0f7f545 100644
              // 只有短触才触发
              if (touch_duration < TOUCH_THRESHOLD_MS) {
                  if (app.GetDeviceState() == kDeviceStateStarting) {
-@@ -3129,7 +3569,9 @@ private:
+@@ -3129,7 +3572,9 @@ private:
      void InitializeSpi() {
          spi_bus_config_t buscfg = {};
          buscfg.mosi_io_num = GPIO_NUM_37;
@@ -9844,7 +9854,7 @@ index 8e9600b..0f7f545 100644
          buscfg.sclk_io_num = GPIO_NUM_36;
          buscfg.quadwp_io_num = GPIO_NUM_NC;
          buscfg.quadhd_io_num = GPIO_NUM_NC;
-@@ -3870,7 +4312,7 @@ private:
+@@ -3870,7 +4315,7 @@ private:
              } else {
                  // Phase 0' ReadPos failed: current_deg holds the
                  // Phase 2 restored-or-seeded value, which has NOT
@@ -9853,7 +9863,7 @@ index 8e9600b..0f7f545 100644
                  // unknown so the ServoDelegated path's no-op gate
                  // does not silently skip a same-target recovery
                  // command. The HostInterpolation path ignores this
-@@ -4167,7 +4609,7 @@ private:
+@@ -4167,7 +4612,7 @@ private:
                  }
                  servo_wobble_active_.store(false, std::memory_order_release);
                  servo_wobble_step_.store(0, std::memory_order_release);
@@ -9862,7 +9872,7 @@ index 8e9600b..0f7f545 100644
                  // motion_mutex_ so concurrent motion entries do not observe
                  // the old engaged state while the OFF bus write is pending.
                  if (!yaw_enabled && !pitch_enabled) {
-@@ -4556,6 +4998,61 @@ private:
+@@ -4556,6 +5001,61 @@ private:
          static_cast<StackChanBoard*>(arg)->ServoTaskMain();
      }
  
@@ -9924,7 +9934,7 @@ index 8e9600b..0f7f545 100644
      void ServoTaskMain() {
          while (true) {
              if (!servo_ok_ || motion_driver_ == nullptr) {
-@@ -4565,6 +5062,7 @@ private:
+@@ -4565,6 +5065,7 @@ private:
              motion_driver_->Tick();
              MaybeAutoReleaseTorque();
              ServoWobbleStepAdvance();
@@ -9932,7 +9942,7 @@ index 8e9600b..0f7f545 100644
              taskYIELD();
          }
      }
-@@ -4644,7 +5142,10 @@ private:
+@@ -4644,7 +5145,10 @@ private:
          LogTouchEvent("STROKE", duration_ms);
          last_event_ = TouchEvent::STROKE;
          last_event_us_ = esp_timer_get_time();
@@ -9944,7 +9954,7 @@ index 8e9600b..0f7f545 100644
          StartServoWobble();
          ScheduleIdleRevert();
          Application::GetInstance().SendStackChanEvent("touch", "stroke", duration_ms);
-@@ -4663,8 +5164,16 @@ private:
+@@ -4663,8 +5167,16 @@ private:
          }
          Si12T::TouchState s = si12t_->ReadTouchState();
          if (!s.ok) {
@@ -9961,7 +9971,7 @@ index 8e9600b..0f7f545 100644
          // Snapshot for MCP visibility.
          last_output1_raw_ = s.output1_raw;
          last_zone_snapshot_[0] = s.zone[0];
-@@ -4673,25 +5182,24 @@ private:
+@@ -4673,25 +5185,24 @@ private:
  
          bool any_pressed = s.zone[0] || s.zone[1] || s.zone[2];
          if (any_pressed) {
@@ -9996,7 +10006,7 @@ index 8e9600b..0f7f545 100644
          if (touch_pending_count_ < needed) {
              return;  // not yet debounced
          }
-@@ -4726,7 +5234,10 @@ private:
+@@ -4726,7 +5237,10 @@ private:
          } else {
              // Falling edge: classify by hold duration.
              touch_pressed_prev_ = false;
@@ -10008,7 +10018,7 @@ index 8e9600b..0f7f545 100644
              if (now_us < cooldown_until_us_) {
                  // We were in cooldown when pressed — drop the release event too.
                  return;
-@@ -4886,8 +5397,33 @@ private:
+@@ -4886,8 +5400,33 @@ private:
          }
          if (dsc == nullptr) return false;
          if (!EnsureAvatarObject()) return false;
@@ -10042,7 +10052,7 @@ index 8e9600b..0f7f545 100644
          BringListeningIndicatorToFrontLocked();
          return true;
      }
-@@ -5062,12 +5598,24 @@ private:
+@@ -5062,12 +5601,24 @@ private:
          bool ok;
          {
              DisplayLockGuard lock(display_);
@@ -10067,7 +10077,7 @@ index 8e9600b..0f7f545 100644
          }
          if (!ok) {
              ESP_LOGW(TAG, "SetAvatarExpression('%s') deferred (face unknown or screen not ready)", face);
-@@ -5089,6 +5637,46 @@ private:
+@@ -5089,6 +5640,46 @@ private:
      // The avatar lv_obj is kept allocated so a subsequent
      // SetAvatarExpression(<other face>) can re-show it cheaply, and the
      // previous blink state is remembered for restoration.
@@ -10114,7 +10124,7 @@ index 8e9600b..0f7f545 100644
      bool SetAvatarOff() {
          if (display_ == nullptr) {
              ESP_LOGW(TAG, "SetAvatarOff() ignored: display_ not ready");
-@@ -5112,6 +5700,12 @@ private:
+@@ -5112,6 +5703,12 @@ private:
              if (avatar_img_ != nullptr) {
                  lv_obj_add_flag(avatar_img_, LV_OBJ_FLAG_HIDDEN);
              }
@@ -10127,7 +10137,7 @@ index 8e9600b..0f7f545 100644
          }
          current_avatar_face_ = "off";
          ESP_LOGI(TAG, "Avatar OFF: hidden + blink disabled (was %s)",
-@@ -5410,6 +6004,11 @@ private:
+@@ -5410,6 +6007,11 @@ private:
              ESP_LOGD(TAG, "StartTtsLipSync ignored: display_ not ready");
              return;
          }
@@ -10139,7 +10149,7 @@ index 8e9600b..0f7f545 100644
          EnsureTtsLipSyncTimer();
          if (tts_lipsync_active_.exchange(true, std::memory_order_acq_rel)) {
              // Already active (e.g. duplicate tts.start); nothing to do.
-@@ -5546,7 +6145,7 @@ private:
+@@ -5546,7 +6148,7 @@ private:
      // pre-sequence snapshot when the task finishes.
      std::atomic<bool> blink_desired_{false};
  
@@ -10148,7 +10158,7 @@ index 8e9600b..0f7f545 100644
      // call from any thread. Takes mouth_seq_lock_ so that:
      //   - mouth_seq_pending_ is cleared atomically (callers that issue
      //     set_mouth / set_avatar in the brief window between
-@@ -5866,6 +6465,7 @@ private:
+@@ -5866,6 +6468,7 @@ private:
      void RegisterMcpTools() {
          auto& mcp_server = McpServer::GetInstance();
          ESP_LOGI(TAG, "Registering StackChan MCP tools...");
@@ -10156,7 +10166,7 @@ index 8e9600b..0f7f545 100644
  
          mcp_server.AddTool(
              "self.screen.set_off_timeout",
-@@ -6554,6 +7154,196 @@ private:
+@@ -6554,6 +7157,196 @@ private:
                  return root;
              });
  
@@ -10353,7 +10363,7 @@ index 8e9600b..0f7f545 100644
          // Phase 2: lip-sync. Swap the avatar to one of the mouth-only frames.
          // The shape is held until the next set_avatar / set_mouth / blink, so
          // callers should drive it from their TTS / audio level loop.
-@@ -6713,6 +7503,8 @@ private:
+@@ -6713,6 +7506,8 @@ private:
                      if (age_ms < 0) age_ms = 0;
                  }
                  cJSON_AddNumberToObject(root, "last_event_age_ms", (double)age_ms);
@@ -10362,7 +10372,97 @@ index 8e9600b..0f7f545 100644
                  return root;
              });
  
-@@ -7721,7 +8513,19 @@ private:
+@@ -7116,6 +7911,89 @@ private:
+                 return root;
+             });
+ 
++        // ---- Bacon: the body's NFC reader ----
++        // The StackChan body has an ST25R3916 NFC reader at 0x50 on the
++        // internal I2C bus (M5Stack docs; seen in the boot scan 14 Dec 2026),
++        // which no firmware drove. This runs a short script of I2C steps
++        // against that one address in a single call, so the gateway can poll
++        // for cards with one round trip. Only 0x50 is reachable: the PMIC,
++        // servo board and the rest of the internal bus stay out of reach.
++        //
++        // script: a flat list of steps
++        //   1, n, b1..bn          write n bytes
++        //   2, n, b1..bn, m       write n bytes, then read m (repeated start)
++        //   3, ms                 wait ms (at most 100)
++        // Returns {"ok":true,"reads":[[..],..]} with one list per step 2, or
++        // {"ok":false,"error":"...","step":i,"reads":[..so far..]}.
++        Property nfc_script_prop("script", kPropertyTypeArray, kPropertyElementTypeInteger, 0, 255);
++        nfc_script_prop.set_max_items(384);
++        mcp_server.AddTool(
++            "self.nfc.run",
++            "Bacon: run a short script of I2C steps against the body's ST25R3916 NFC reader (0x50, internal "
++            "bus). script is a flat list: [1, n, bytes...] writes, [2, n, bytes..., m] writes then reads m, "
++            "[3, ms] waits (max 100 ms). Returns {ok, reads: [[...], ...]} (one list per read step).",
++            PropertyList({nfc_script_prop}),
++            [this](const PropertyList& props) -> ReturnValue {
++                cJSON* root = cJSON_CreateObject();
++                cJSON* reads = cJSON_CreateArray();
++                auto fail = [&](const char* why, int step) -> ReturnValue {
++                    cJSON_AddBoolToObject(root, "ok", false);
++                    cJSON_AddStringToObject(root, "error", why);
++                    cJSON_AddNumberToObject(root, "step", step);
++                    cJSON_AddItemToObject(root, "reads", reads);
++                    return root;
++                };
++                if (nfc_dev_ == nullptr) {
++                    i2c_device_config_t cfg = {
++                        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
++                        .device_address = 0x50,
++                        .scl_speed_hz = 400000,
++                    };
++                    esp_err_t err = i2c_master_bus_add_device(i2c_bus_, &cfg, &nfc_dev_);
++                    if (err != ESP_OK) {
++                        nfc_dev_ = nullptr;
++                        return fail(esp_err_to_name(err), -1);
++                    }
++                }
++                auto script = props["script"].value<std::vector<int>>();
++                size_t i = 0;
++                int step = 0;
++                uint8_t wbuf[256];
++                uint8_t rbuf[256];
++                while (i < script.size()) {
++                    int op = script[i++];
++                    if (op == 3) {
++                        if (i >= script.size()) return fail("short wait step", step);
++                        vTaskDelay(pdMS_TO_TICKS(std::min(100, script[i++])));
++                        step++;
++                        continue;
++                    }
++                    if ((op != 1 && op != 2) || i >= script.size()) return fail("bad step", step);
++                    size_t n = static_cast<size_t>(script[i++]);
++                    if (n == 0 || n > sizeof(wbuf) || i + n > script.size()) return fail("bad write length", step);
++                    for (size_t k = 0; k < n; k++) wbuf[k] = static_cast<uint8_t>(script[i++]);
++                    esp_err_t err;
++                    if (op == 1) {
++                        err = i2c_master_transmit(nfc_dev_, wbuf, n, 50);
++                    } else {
++                        if (i >= script.size()) return fail("missing read length", step);
++                        size_t m = static_cast<size_t>(script[i++]);
++                        if (m == 0 || m > sizeof(rbuf)) return fail("bad read length", step);
++                        err = i2c_master_transmit_receive(nfc_dev_, wbuf, n, rbuf, m, 50);
++                        if (err == ESP_OK) {
++                            cJSON* got = cJSON_CreateArray();
++                            for (size_t k = 0; k < m; k++) cJSON_AddItemToArray(got, cJSON_CreateNumber(rbuf[k]));
++                            cJSON_AddItemToArray(reads, got);
++                        }
++                    }
++                    if (err != ESP_OK) return fail(esp_err_to_name(err), step);
++                    step++;
++                }
++                cJSON_AddBoolToObject(root, "ok", true);
++                cJSON_AddItemToObject(root, "reads", reads);
++                return root;
++            });
++
+         // ---- Generic Port B WS2812 strip tools ----
+         // Expose the CoreS3 Port B digital output (GPIO 9) as a generic
+         // WS2812-compatible strip driver. This is independent from self.led.*,
+@@ -7721,7 +8599,19 @@ private:
      }
  
  public:
@@ -10382,7 +10482,7 @@ index 8e9600b..0f7f545 100644
          InitializePowerSaveTimer();
          InitializeI2c();
          InitializePortAI2c();
-@@ -7746,11 +8550,24 @@ public:
+@@ -7746,11 +8636,24 @@ public:
          InitializeTouchSettings();
          InitializeSi12tTouch();
          I2cDetect();
@@ -10407,7 +10507,7 @@ index 8e9600b..0f7f545 100644
      }
  
      virtual AudioCodec* GetAudioCodec() override {
-@@ -7799,7 +8616,12 @@ public:
+@@ -7799,7 +8702,12 @@ public:
          if (level != PowerSaveLevel::LOW_POWER) {
              power_save_timer_->WakeUp();
          }
@@ -10421,7 +10521,7 @@ index 8e9600b..0f7f545 100644
      }
  
      virtual void OnUserActivity() override {
-@@ -7850,6 +8672,115 @@ public:
+@@ -7850,6 +8758,115 @@ public:
              return;
          }
  
@@ -10537,7 +10637,7 @@ index 8e9600b..0f7f545 100644
          AvatarSet::Mode mode_enum;
          if (strcmp(mode_j->valuestring, "layered") == 0) {
              mode_enum = AvatarSet::Mode::kLayered;
-@@ -7895,13 +8826,17 @@ public:
+@@ -7895,13 +8912,17 @@ public:
          context->expected_size = static_cast<size_t>(size_j->valuedouble);
          context->expected_sha256 = cJSON_IsString(checksum) ? checksum->valuestring : "";
  
@@ -10557,7 +10657,7 @@ index 8e9600b..0f7f545 100644
          if (ok != pdPASS) {
              ESP_LOGE(TAG, "OnAvatarSetFetch: failed to create avatar_fetch task");
              delete context;
-@@ -7919,13 +8854,14 @@ public:
+@@ -7919,13 +8940,14 @@ public:
          AvatarSet::Mode mode;
          size_t expected_size;
          std::string expected_sha256;
@@ -10573,7 +10673,7 @@ index 8e9600b..0f7f545 100644
      }
  
      void RunAvatarFetch(const AvatarFetchContext* ctx) {
-@@ -7936,17 +8872,31 @@ public:
+@@ -7936,17 +8958,31 @@ public:
          // by checksum; replying with an empty key means the failure
          // cannot resolve any waiter and the caller waits until timeout.
          const std::string expected_sha256 = ctx->expected_sha256;
@@ -10616,7 +10716,7 @@ index 8e9600b..0f7f545 100644
  
          // Fetch finished (success or failure). Clear the in-progress flag
          // BEFORE replaying pending state — otherwise the public
-@@ -7972,6 +8922,607 @@ public:
+@@ -7972,6 +9008,607 @@ public:
          ApplyPendingAvatarAfterFetch();
      }
  
@@ -13352,10 +13452,10 @@ index 68bd753..471ebad 100644
          # Surface the staging metadata for caller-side observability.
          result.setdefault("checksum", sha256)
 diff --git a/gateway/stackchan_mcp/http_server.py b/gateway/stackchan_mcp/http_server.py
-index e57e3ee..3c8a246 100644
+index e57e3ee..4bd5e19 100644
 --- a/gateway/stackchan_mcp/http_server.py
 +++ b/gateway/stackchan_mcp/http_server.py
-@@ -36,7 +36,17 @@ from .stdio_server import _dispatch_mcp_tool, create_server
+@@ -36,7 +36,20 @@ from .stdio_server import _dispatch_mcp_tool, create_server
  
  # Follower lifecycle operations must remain callable when the ESP32 is
  # disconnected so HTTP clients can supervise the background task.
@@ -13370,11 +13470,14 @@ index e57e3ee..3c8a246 100644
 +                          # client keeps them in their own lanes. Queued, they waited out
 +                          # every spoken line, and a dance waited out its whole 32 s beat
 +                          # (8 Dec 2026); now gestures land while he talks.
-+                          "move_head", "set_led", "set_all_leds", "set_leds", "clear_leds"})
++                          "move_head", "set_led", "set_all_leds", "set_leds", "clear_leds",
++                          # Bacon: an NFC poll is a few milliseconds of I2C; a card tapped
++                          # while he talks should still be seen (14 Dec 2026).
++                          "nfc_run"})
  MCP_HTTP_ALLOWED_HOSTS_ENV = "MCP_HTTP_ALLOWED_HOSTS"
  AUTH_FAILURE_MESSAGE = "Unauthorized: missing or invalid bearer token"
  HOST_FAILURE_MESSAGE = "Forbidden: invalid Host header"
-@@ -93,7 +103,12 @@ def make_dispatch_fn(gateway: Any) -> DispatchFn:
+@@ -93,7 +106,12 @@ def make_dispatch_fn(gateway: Any) -> DispatchFn:
                      text=json.dumps(DISCONNECTED_DEVICE_PAYLOAD),
                  )
              ]
@@ -14025,7 +14128,7 @@ index 0000000..5d0540b
 +        gateway._speaker = speaker
 +    return speaker
 diff --git a/gateway/stackchan_mcp/stdio_server.py b/gateway/stackchan_mcp/stdio_server.py
-index e24414a..8176c05 100644
+index e24414a..7a50158 100644
 --- a/gateway/stackchan_mcp/stdio_server.py
 +++ b/gateway/stackchan_mcp/stdio_server.py
 @@ -7,10 +7,12 @@ Each tool call is relayed to the connected ESP32 device.
@@ -14293,8 +14396,14 @@ index e24414a..8176c05 100644
          ),
          "set_mouth": (
              "self.display.set_mouth",
-@@ -1184,6 +1347,9 @@ async def _dispatch_mcp_tool(
+@@ -1182,8 +1345,15 @@ async def _dispatch_mcp_tool(
+             "self.i2c.write_read",
+             arguments,
          ),
++        "nfc_run": (
++            "self.nfc.run",
++            arguments,
++        ),
      }
  
 +    if name == "simulate_tap":
@@ -14303,7 +14412,7 @@ index e24414a..8176c05 100644
      if name not in tool_map:
          return [
              TextContent(
-@@ -1193,6 +1359,14 @@ async def _dispatch_mcp_tool(
+@@ -1193,6 +1363,14 @@ async def _dispatch_mcp_tool(
          ]
  
      esp32_name, esp32_args = tool_map[name]
@@ -14318,7 +14427,7 @@ index e24414a..8176c05 100644
      result, error = await gateway.esp32.call_tool(esp32_name, esp32_args)
  
      if error:
-@@ -1338,6 +1512,56 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -1338,6 +1516,56 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                      "required": ["question"],
                  },
              ),
@@ -14375,7 +14484,7 @@ index e24414a..8176c05 100644
              Tool(
                  name="set_volume",
                  description="Set the speaker volume (0-100).",
-@@ -1695,6 +1919,43 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -1695,6 +1923,43 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                  ),
                  inputSchema={"type": "object", "properties": {}},
              ),
@@ -14419,7 +14528,7 @@ index e24414a..8176c05 100644
              Tool(
                  name="gateway_config_get",
                  description=(
-@@ -2370,6 +2631,107 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2370,6 +2635,107 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                  ),
                  inputSchema={"type": "object", "properties": {}},
              ),
@@ -14527,7 +14636,7 @@ index e24414a..8176c05 100644
              Tool(
                  name="say",
                  description=(
-@@ -2537,6 +2899,11 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2537,6 +2903,11 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                  inputSchema={
                      "type": "object",
                      "properties": {
@@ -14539,7 +14648,35 @@ index e24414a..8176c05 100644
                          "motion_intensity": {
                              "type": "number",
                              "default": 0.5,
-@@ -2891,7 +3258,7 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2803,6 +3174,27 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+                     "required": ["addr", "bytes"],
+                 },
+             ),
++            Tool(
++                name="nfc_run",
++                description=(
++                    "Bacon: run a short script of I2C steps against the body's ST25R3916 NFC reader "
++                    "(address 0x50 on the internal bus; nothing else is reachable). script is a flat list: "
++                    "[1, n, bytes...] writes n bytes, [2, n, bytes..., m] writes n bytes then reads m, "
++                    "[3, ms] waits (at most 100 ms). Returns {ok, reads: [[...], ...]}, one list per read "
++                    "step. brain/nfc.py speaks the reader's protocol."
++                ),
++                inputSchema={
++                    "type": "object",
++                    "properties": {
++                        "script": {
++                            "type": "array",
++                            "items": {"type": "integer", "minimum": 0, "maximum": 255},
++                            "maxItems": 384,
++                        },
++                    },
++                    "required": ["script"],
++                },
++            ),
+             Tool(
+                 name="i2c_write_read",
+                 description=(
+@@ -2891,7 +3283,7 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                          },
                          "mode": {
                              "type": "string",
@@ -14548,7 +14685,7 @@ index e24414a..8176c05 100644
                              "description": (
                                  "'layered' (14 frames, ~525 KB) or "
                                  "'matrix' (90 frames, ~3.3 MB)."
-@@ -2907,6 +3274,14 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2907,6 +3299,14 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                              "minimum": 5.0,
                              "maximum": 300.0,
                          },
@@ -14563,7 +14700,7 @@ index e24414a..8176c05 100644
                      },
                      "required": ["archive_path", "mode"],
                  },
-@@ -2919,7 +3294,14 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
+@@ -2919,7 +3319,14 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
      ) -> list[TextContent | ImageContent]:
          """Handle a tool call by relaying to ESP32."""
          arguments = arguments or {}

@@ -46,7 +46,10 @@ BYPASS_TOOLS = frozenset({"get_status", "stackchan_follow_pose_stream", "say_pus
                           # client keeps them in their own lanes. Queued, they waited out
                           # every spoken line, and a dance waited out its whole 32 s beat
                           # (8 Dec 2026); now gestures land while he talks.
-                          "move_head", "set_led", "set_all_leds", "set_leds", "clear_leds"})
+                          "move_head", "set_led", "set_all_leds", "set_leds", "clear_leds",
+                          # Bacon: an NFC poll is a few milliseconds of I2C; a card tapped
+                          # while he talks should still be seen (14 Dec 2026).
+                          "nfc_run"})
 MCP_HTTP_ALLOWED_HOSTS_ENV = "MCP_HTTP_ALLOWED_HOSTS"
 AUTH_FAILURE_MESSAGE = "Unauthorized: missing or invalid bearer token"
 HOST_FAILURE_MESSAGE = "Forbidden: invalid Host header"

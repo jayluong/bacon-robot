@@ -782,6 +782,9 @@ private:
     // External I2C bus dedicated to Grove Port A. Exposed through self.i2c.*
     // MCP tools so the gateway can drive attached M5Stack Unit modules.
     i2c_master_bus_handle_t port_a_i2c_bus_;
+    // Bacon: the body's ST25R3916 NFC reader at 0x50 on the internal bus
+    // (self.nfc.run). Added on first use and kept.
+    i2c_master_dev_handle_t nfc_dev_ = nullptr;
     // Port B WS2812 generic strip state (driven from MCP tools self.port_b.ws2812.*).
     // Independent from the on-board PY32-driven 12-LED base strip (self.led.*),
     // which uses I2C -> PY32 internal WS2812 engine. The two paths share no
@@ -7905,6 +7908,89 @@ private:
                 }
                 ESP_LOGI(TAG, "i2c.write_read addr=0x%02X w=%d r=%d ok=%d",
                          addr, (int)write_buf.size(), n, err == ESP_OK);
+                return root;
+            });
+
+        // ---- Bacon: the body's NFC reader ----
+        // The StackChan body has an ST25R3916 NFC reader at 0x50 on the
+        // internal I2C bus (M5Stack docs; seen in the boot scan 14 Dec 2026),
+        // which no firmware drove. This runs a short script of I2C steps
+        // against that one address in a single call, so the gateway can poll
+        // for cards with one round trip. Only 0x50 is reachable: the PMIC,
+        // servo board and the rest of the internal bus stay out of reach.
+        //
+        // script: a flat list of steps
+        //   1, n, b1..bn          write n bytes
+        //   2, n, b1..bn, m       write n bytes, then read m (repeated start)
+        //   3, ms                 wait ms (at most 100)
+        // Returns {"ok":true,"reads":[[..],..]} with one list per step 2, or
+        // {"ok":false,"error":"...","step":i,"reads":[..so far..]}.
+        Property nfc_script_prop("script", kPropertyTypeArray, kPropertyElementTypeInteger, 0, 255);
+        nfc_script_prop.set_max_items(384);
+        mcp_server.AddTool(
+            "self.nfc.run",
+            "Bacon: run a short script of I2C steps against the body's ST25R3916 NFC reader (0x50, internal "
+            "bus). script is a flat list: [1, n, bytes...] writes, [2, n, bytes..., m] writes then reads m, "
+            "[3, ms] waits (max 100 ms). Returns {ok, reads: [[...], ...]} (one list per read step).",
+            PropertyList({nfc_script_prop}),
+            [this](const PropertyList& props) -> ReturnValue {
+                cJSON* root = cJSON_CreateObject();
+                cJSON* reads = cJSON_CreateArray();
+                auto fail = [&](const char* why, int step) -> ReturnValue {
+                    cJSON_AddBoolToObject(root, "ok", false);
+                    cJSON_AddStringToObject(root, "error", why);
+                    cJSON_AddNumberToObject(root, "step", step);
+                    cJSON_AddItemToObject(root, "reads", reads);
+                    return root;
+                };
+                if (nfc_dev_ == nullptr) {
+                    i2c_device_config_t cfg = {
+                        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+                        .device_address = 0x50,
+                        .scl_speed_hz = 400000,
+                    };
+                    esp_err_t err = i2c_master_bus_add_device(i2c_bus_, &cfg, &nfc_dev_);
+                    if (err != ESP_OK) {
+                        nfc_dev_ = nullptr;
+                        return fail(esp_err_to_name(err), -1);
+                    }
+                }
+                auto script = props["script"].value<std::vector<int>>();
+                size_t i = 0;
+                int step = 0;
+                uint8_t wbuf[256];
+                uint8_t rbuf[256];
+                while (i < script.size()) {
+                    int op = script[i++];
+                    if (op == 3) {
+                        if (i >= script.size()) return fail("short wait step", step);
+                        vTaskDelay(pdMS_TO_TICKS(std::min(100, script[i++])));
+                        step++;
+                        continue;
+                    }
+                    if ((op != 1 && op != 2) || i >= script.size()) return fail("bad step", step);
+                    size_t n = static_cast<size_t>(script[i++]);
+                    if (n == 0 || n > sizeof(wbuf) || i + n > script.size()) return fail("bad write length", step);
+                    for (size_t k = 0; k < n; k++) wbuf[k] = static_cast<uint8_t>(script[i++]);
+                    esp_err_t err;
+                    if (op == 1) {
+                        err = i2c_master_transmit(nfc_dev_, wbuf, n, 50);
+                    } else {
+                        if (i >= script.size()) return fail("missing read length", step);
+                        size_t m = static_cast<size_t>(script[i++]);
+                        if (m == 0 || m > sizeof(rbuf)) return fail("bad read length", step);
+                        err = i2c_master_transmit_receive(nfc_dev_, wbuf, n, rbuf, m, 50);
+                        if (err == ESP_OK) {
+                            cJSON* got = cJSON_CreateArray();
+                            for (size_t k = 0; k < m; k++) cJSON_AddItemToArray(got, cJSON_CreateNumber(rbuf[k]));
+                            cJSON_AddItemToArray(reads, got);
+                        }
+                    }
+                    if (err != ESP_OK) return fail(esp_err_to_name(err), step);
+                    step++;
+                }
+                cJSON_AddBoolToObject(root, "ok", true);
+                cJSON_AddItemToObject(root, "reads", reads);
                 return root;
             });
 

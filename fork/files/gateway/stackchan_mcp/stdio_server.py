@@ -1345,6 +1345,10 @@ async def _dispatch_mcp_tool(
             "self.i2c.write_read",
             arguments,
         ),
+        "nfc_run": (
+            "self.nfc.run",
+            arguments,
+        ),
     }
 
     if name == "simulate_tap":
@@ -3168,6 +3172,27 @@ def create_server(notify_config: NotifyConfig | None = None) -> StackChanServer:
                         },
                     },
                     "required": ["addr", "bytes"],
+                },
+            ),
+            Tool(
+                name="nfc_run",
+                description=(
+                    "Bacon: run a short script of I2C steps against the body's ST25R3916 NFC reader "
+                    "(address 0x50 on the internal bus; nothing else is reachable). script is a flat list: "
+                    "[1, n, bytes...] writes n bytes, [2, n, bytes..., m] writes n bytes then reads m, "
+                    "[3, ms] waits (at most 100 ms). Returns {ok, reads: [[...], ...]}, one list per read "
+                    "step. brain/nfc.py speaks the reader's protocol."
+                ),
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "script": {
+                            "type": "array",
+                            "items": {"type": "integer", "minimum": 0, "maximum": 255},
+                            "maxItems": 384,
+                        },
+                    },
+                    "required": ["script"],
                 },
             ),
             Tool(
