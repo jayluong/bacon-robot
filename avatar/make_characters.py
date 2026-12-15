@@ -4,7 +4,7 @@ Each character is a full 14-frame face set (make_sets.py engine), so he looks
 like someone else entirely, and still blinks, makes expressions and moves his
 mouth with his words:
 
-  grandpa  brown, beady eyes in heavy tortoiseshell glasses, huge white brows,
+  grandpa  warm skin tone, beady eyes in heavy tortoiseshell glasses, huge white brows,
            a walrus moustache and white tufts over the ears
   dj       neon purple, DJ headphones, dark shades with glowing eyes, a
            light-up equaliser along the bottom
@@ -68,12 +68,14 @@ ms.draw_mouth = draw_mouth
 # -- grandpa ------------------------------------------------------------------
 
 WHITE, WHITE_SHADE = (250, 248, 242), (196, 192, 186)
+# A natural, warm skin tone: the old browns (86,64,52 / 104,80,64) read as grey on the screen (Jay, 15 Dec 2026).
+SKIN, SKIN_EDGE, SKIN_LINE = (234, 186, 150), (214, 160, 124), (186, 126, 96)
 
 
 def pre_grandpa(im, d, st, mood):
-    d.ellipse(sc(-40, -60, 360, 260), fill=(104, 80, 64))
+    d.ellipse(sc(-40, -60, 360, 260), fill=SKIN)
     for y in (30, 40):                                                # forehead wrinkles
-        d.arc(sc(110, y, 210, y + 30), 200, 340, fill=(80, 58, 46), width=3 * S)
+        d.arc(sc(110, y, 210, y + 30), 200, 340, fill=SKIN_LINE, width=3 * S)
 
 
 def grandpa_on_top(d):
@@ -176,7 +178,7 @@ def rogue_on_top(d):
 
 
 SETS = {
-    "char_grandpa": dict(label="Grandpa", bg=(86, 64, 52), eye=(36, 22, 16), mouth=(50, 24, 18), inner=(150, 70, 60),
+    "char_grandpa": dict(label="Grandpa", bg=SKIN_EDGE, eye=(36, 22, 16), mouth=(96, 40, 32), inner=(170, 74, 64),
                          accent=(220, 140, 120), shape="dot", r=9, gap=62, eye_y=104, mouth_y=192, line=6,
                          rest="flat", pre=pre_grandpa, post=over(grandpa_on_top),
                          glasses=dict(kind="round", color=(150, 92, 40), width=9, w=32, h=27, tint=(236, 226, 204))),
