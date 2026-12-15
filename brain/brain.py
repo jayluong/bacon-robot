@@ -319,6 +319,24 @@ VIDEO_DIR = Path(os.environ.get("BACON_VIDEO_DIR", str(Path(__file__).resolve().
 # The silence of a *beat* (stage.py), between a joke's setup and its punchline.
 BEAT_S = float(os.environ.get("BACON_BEAT_S", "0.9"))
 JOKE_ASK = re.compile(r"(?i)\b(jokes?|puns?|riddles?|one[- ]liners?|make me laugh|something funny)\b")
+# After the punchline, a button: a rimshot, or an awkward chuckle at his own joke (Jay, 14 Dec 2026).
+# ("sound", what to make, seconds) is an effect (sounds.py, made once and cached); ("say", line) is his voice.
+JOKE_BUTTONS = [
+    ("sound", "a comedy drum rimshot, ba-dum-tss: two quick snare hits and a cymbal crash. Nothing else.", 1.6),
+    ("say", "Heh. Heh heh."),
+    ("say", "Hehe!"),
+    ("say", "*smirk* Heh."),
+]
+
+
+def warm_joke_sounds() -> None:
+    """Make the rimshot now, so the first joke does not wait on ElevenLabs."""
+    for kind, *rest in JOKE_BUTTONS:
+        if kind == "sound":
+            try:
+                sounds.effect(*rest)
+            except Exception as exc:
+                log.debug("joke button sound: %r", exc)
 SLEEP_ZS_S = float(os.environ.get("BACON_SLEEP_ZS_S", "1.1"))   # seconds between one Z and the next
 # Asleep, he snores now and then: the first one soon after he drops off, then at random
 # gaps. Not when the room lights put him to sleep at night. BACON_SNORE=0 keeps him quiet.
@@ -1988,6 +2006,11 @@ class Brain:
             self.speaking = False
             await self.draw_picture(mcp)
             return
+        if self.joke_round and self.speaking and not self.cut_round:
+            # Queued now, right behind the punchline: waiting for the answer to finish first
+            # left two seconds of dead air before the rimshot (14 Dec 2026).
+            self.joke_round = False                  # one button per joke
+            await self.joke_button(mcp)
         r = await self.call(mcp, "say_wait", timeout=120)
         await self.gestures_done(mcp)
         self.speaking = False
@@ -1997,6 +2020,20 @@ class Brain:
         for ln in lines:
             if ln.get("error"):
                 log.warning("speech failed for %r: %s", ln.get("text", "")[:60], ln["error"])
+
+    async def joke_button(self, mcp: ClientSession) -> None:
+        """Queue a rimshot or an awkward chuckle to follow the punchline."""
+        kind, *rest = random.choice(JOKE_BUTTONS)
+        log.info("joke button: %s", rest[0][:30])
+        try:
+            if kind == "sound":
+                wav = await asyncio.to_thread(sounds.effect, *rest)
+                if wav:
+                    await self.play_sound(mcp, wav)
+            else:
+                await self.push_line(mcp, rest[0])
+        except Exception as exc:
+            log.debug("joke button: %r", exc)
 
     async def hear(self, mcp: ClientSession, ms: int, follow_up: bool) -> str:
         """Listen once. Follow-ups show blue LEDs + thinking face as the cue."""
@@ -2965,6 +3002,7 @@ def main() -> None:
         if sounds.enabled():
             asyncio.create_task(asyncio.to_thread(acts.warm_sounds))   # made once, then cached on disk
             asyncio.create_task(asyncio.to_thread(characters.warm_sounds))
+            asyncio.create_task(asyncio.to_thread(warm_joke_sounds))
         if NFC_CARDS:
             brain.characters.start()
 

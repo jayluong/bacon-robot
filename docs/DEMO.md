@@ -15,11 +15,13 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
 - **You:** "Hey Bacon, what's the capital of Japan?"
   *He looks up and answers. The ring under him changes colour with his mood. Point it out.*
 - **A friend:** "Hey Bacon, tell me a joke."
-  *Anyone can wake him. Whoever says "Hey Bacon" owns that conversation.*
+  *Anyone can wake him. Whoever says "Hey Bacon" owns that conversation. After the punchline comes a rimshot or an
+  awkward little chuckle at his own joke.*
 - **While he's answering the friend, someone else talks over him** (for example, "I think the game starts at eight").
   *He ignores the other voice and keeps listening to the friend who woke him.*
 - **Finish a sentence late:** "Hey Bacon, what's the weather like in…" *pause* "…Toronto?"
-  *He waits for the end of the sentence.*
+  *He waits for the end of the sentence. Weather comes from Open-Meteo (free, no key), so the answer starts in about
+  three seconds. With no place named he uses `BACON_HOME_PLACE`, or the city in the Mac's time zone.*
 
 ## 2. Touch (head touch sensor, screen)
 

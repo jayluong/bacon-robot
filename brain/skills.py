@@ -312,3 +312,62 @@ async def ask_biz(claude: str, model: str, question: str, history: str, now: str
         "--tools", "Bash", "--allowedTools", f"Bash({BIZ}:*)", f"Bash({BIZ} *)",
         timeout=120,
     )
+
+
+# -- weather (Open-Meteo: free, no key, fast) --------------------------------
+# A web search took about 7 s to answer "what's the weather like in Toronto" (14 Dec
+# 2026); this answers in well under a second. Only the place name leaves the Mac.
+
+WMO = {0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "foggy", 48: "freezing fog",
+       51: "light drizzle", 53: "drizzle", 55: "heavy drizzle", 56: "freezing drizzle", 57: "freezing drizzle",
+       61: "light rain", 63: "rain", 65: "heavy rain", 66: "freezing rain", 67: "freezing rain",
+       71: "light snow", 73: "snow", 75: "heavy snow", 77: "snow grains", 80: "light showers", 81: "showers",
+       82: "heavy showers", 85: "snow showers", 86: "heavy snow showers", 95: "thunderstorms",
+       96: "thunderstorms with hail", 99: "thunderstorms with hail"}
+
+
+def home_place() -> str:
+    """Where he lives, for "what's the weather?" with no place: BACON_HOME_PLACE, or the city in his time zone."""
+    if os.environ.get("BACON_HOME_PLACE", "").strip():
+        return os.environ["BACON_HOME_PLACE"].strip()
+    # "UTC" or "GMT" is no city: looked up, "UTC" came back as Utrecht (14 Dec 2026).
+    return TZ.key.split("/")[-1].replace("_", " ") if "/" in TZ.key else ""
+
+
+def weather_summary(place: dict, data: dict) -> str:
+    cur, day = data.get("current", {}), data.get("daily", {})
+    first = lambda key: (day.get(key) or [None])[0]
+    c = lambda v: f"{round(v)}°C ({round(v * 9 / 5 + 32)}°F)" if isinstance(v, (int, float)) else "?"
+    where = ", ".join(x for x in (place.get("name"), place.get("admin1"), place.get("country")) if x)
+    parts = [f"{where}: now {WMO.get(cur.get('weather_code'), 'unknown sky')}, {c(cur.get('temperature_2m'))}",
+             f"feels like {c(cur.get('apparent_temperature'))}",
+             f"wind {round(cur.get('wind_speed_10m', 0))} km/h"]
+    if first("temperature_2m_max") is not None:
+        parts.append(f"today {c(first('temperature_2m_min'))} to {c(first('temperature_2m_max'))}")
+    if first("precipitation_probability_max") is not None:
+        parts.append(f"{first('precipitation_probability_max')}% chance of rain or snow")
+    return "; ".join(parts) + ". Say temperatures the way the owner would expect for that place."
+
+
+async def weather(place: str) -> str:
+    import aiohttp
+    place = place.strip() or home_place()
+    if not place:
+        return "Which place? Ask the owner where."
+    timeout = aiohttp.ClientTimeout(total=6)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as http:
+            async with http.get("https://geocoding-api.open-meteo.com/v1/search",
+                                params={"name": place.split(",")[0].strip(), "count": 1, "language": "en"}) as r:
+                found = (await r.json()).get("results") or []
+            if not found:
+                return f"No place called {place!r} found. Try web_search."
+            spot = found[0]
+            async with http.get("https://api.open-meteo.com/v1/forecast", params={
+                    "latitude": spot["latitude"], "longitude": spot["longitude"], "timezone": "auto", "forecast_days": 1,
+                    "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
+                    "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max"}) as r:
+                return weather_summary(spot, await r.json())
+    except Exception as exc:
+        log.warning("weather for %r failed: %r", place, exc)
+        return "The weather service did not answer. Try web_search."

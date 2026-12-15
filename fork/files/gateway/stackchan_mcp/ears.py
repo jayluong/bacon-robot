@@ -81,7 +81,9 @@ _SOUNDS_LIKE = {"bacon": ("bacon", "bacons", "bacon's", "bakon", "baken", "bakin
                           "beckon", "bakken", "bagan", "began", "begin", "big n", "big and", "bigen", "break in",
                           "pagan", "vegan", "taken", "macon", "aiken", "akon",
                           # over music through the robot's mic: "Say, Baker, what is ..." (13 Dec 2026)
-                          "baker", "bakers")}
+                          "baker", "bakers",
+                          # a British voice: "Hey, Vegas, tell me a joke" (14 Dec 2026)
+                          "vegas")}
 WAKE_STRONG_MIN_LOGPROB = float(os.environ.get("STACKCHAN_EARS_WAKE_STRONG_MIN_LOGPROB", "-1.25"))
 # the bare name ("Bacon, what time is it?") wakes it only with
 # STACKCHAN_WAKE_BARE=1. Off: the owner wants "Hey Bacon" only (7 Dec 2026).
@@ -229,6 +231,7 @@ def is_echo(text: str, spoken: str) -> bool:
 
 OVER_DEBUG = Path.home() / ".stackchan-mcp" / "over_debug"
 DANCE_DEBUG = Path.home() / ".stackchan-mcp" / "dance_debug"
+HEARD_DEBUG = Path.home() / ".stackchan-mcp" / "heard_debug"   # opt-in: keep each utterance as heard-*.wav
 DANCE_LISTEN_OFF = Path.home() / ".stackchan-mcp" / "dance_listen_off"  # A/B switch
 
 
@@ -315,7 +318,9 @@ class Segmenter:
         self.min_dbfs = float(_env_int("STACKCHAN_EARS_MIN_DBFS", -50))
         self.max_ms = _env_int("STACKCHAN_EARS_MAX_MS", 15000)
         self.buf = array.array("h")
-        self.preroll: deque[array.array] = deque(maxlen=15)  # 450 ms: the detector needs a moment to fire
+        # 900 ms: the detector needs a moment to fire, and a softly spoken "Hey Bacon" can stay
+        # under it until the louder words after; 450 ms lost the wake phrase (14 Dec 2026).
+        self.preroll: deque[array.array] = deque(maxlen=30)
         self.floor: float | None = None
         self.in_speech = False
         self.speech_run = 0
@@ -1073,6 +1078,16 @@ class Ears:
             took = time.monotonic() - t
             voiced_ms = self._voiced_ms
             word_times = self._words
+        if HEARD_DEBUG.exists():   # tuning aid: the robot's own audio of what it heard, last 40 kept
+            try:
+                folder = HEARD_DEBUG.parent / "heard"
+                folder.mkdir(exist_ok=True)
+                with wave.open(str(folder / f"heard-{int(time.time() * 1000)}.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(DEVICE_SAMPLE_RATE); w.writeframes(pcm)
+                for old in sorted(folder.glob("heard-*.wav"))[:-40]:
+                    old.unlink(missing_ok=True)
+            except OSError:
+                pass
         if not text:
             return
         # A custom name is looked for at every sentence start: with a TV or

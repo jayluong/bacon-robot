@@ -212,7 +212,7 @@ class Options(unittest.TestCase):
         a = agent.Agent(mock.Mock())
         opts = a._options()
         self.assertEqual(list(opts.mcp_servers), ["lt"])
-        self.assertEqual(len(opts.allowed_tools), 28)
+        self.assertEqual(len(opts.allowed_tools), 29)
         self.assertNotIn("{apps}", opts.system_prompt)
         self.assertNotIn("Composio", opts.system_prompt)
         self.assertIsNone(opts.hooks)

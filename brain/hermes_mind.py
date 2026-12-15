@@ -49,6 +49,10 @@ SERVER = "bacon"                         # the MCP server's name in Hermes: tool
 LEFT_OUT = ("remember", "forget", "connect_app")   # Hermes has its own memory; Composio is not carried over yet
 DONE = ("run.completed", "run.failed", "run.cancelled")
 STAGE = re.compile(r"\*[^*]*\*")
+# A tool call written out as words instead of made: the room heard "(mcpbacongoogle) (command:
+# websearch, args: {"query": ..." read aloud as his whole answer (14 Dec 2026). Never spoken.
+FAKE_TOOL = re.compile(r"(?i)\bmcp_*bacon|\bmcp_{1,2}\w|\(\s*command\s*:|\bargs\s*:\s*\{|\{\s*\"\w+\"\s*:|"
+                       r"</?(tool_call|function|invoke)\b|\btool_call\b")
 # A Hermes gateway gives new conversations the body's tools only after its first housekeeping
 # pass, a minute after it starts; before that he answers "my sound system is not set up" and
 # keeps believing it for the rest of the conversation (10 Dec 2026). Until then: the old routes.
@@ -149,6 +153,10 @@ class HermesAgent(claude_agent.Agent):
             self.session_id = f"bacon-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
             self.turns = 0
             log.info("mind: new conversation %s", self.session_id)
+        # In use from now: a second run in the same round (a nudge, a retry) belongs to this
+        # conversation. Stamped only when the round ended, the nudge after the first question
+        # of the day went to a new conversation without the question (14 Dec 2026).
+        self.last_used = time.monotonic()
         return self.session_id
 
     async def reset(self) -> None:
@@ -259,6 +267,7 @@ class HermesAgent(claude_agent.Agent):
             before: list[str] = []       # what was said before that, kept in case nothing follows
             said: set[str] = set()
             looping = False
+            junk = False                 # a tool call written as words: drop the rest of this run's text
             spoken = 0
             t0 = time.monotonic()
             limit: list = []             # the run's asyncio.timeout, to lift FIRST_S once output starts
@@ -269,10 +278,15 @@ class HermesAgent(claude_agent.Agent):
                     limit.clear()
 
             async def emit(pieces: list[str]) -> None:
-                nonlocal spoken, looping
+                nonlocal spoken, looping, junk
                 for piece in pieces:
-                    if looping or not piece or IGNORE.fullmatch(piece):
+                    if looping or junk or not piece or IGNORE.fullmatch(piece):
                         continue         # "(ignore)" is a signal to the brain, never said
+                    if FAKE_TOOL.search(piece):
+                        junk = True
+                        round_rec["fake_tool"] = True
+                        log.info("agent +%.1fs wrote a tool call as words, not said: %r", time.monotonic() - t0, piece[:60])
+                        continue
                     key = line_key(piece)
                     if len(key) >= REPEAT_MIN and key in said:
                         # The local model answers, calls a tool it did not need, then gives the same
@@ -329,10 +343,18 @@ class HermesAgent(claude_agent.Agent):
                         limit[:] = [cm]
                         output = await self._run(prompt, on_delta, on_tool)
                     await emit(chunker.flush())
-                    if not spoken and output.strip() and not IGNORE.fullmatch(output.strip()):
+                    if not spoken and not junk and output.strip() and not IGNORE.fullmatch(output.strip()):
                         await emit([output.strip()])         # nothing streamed: say the answer whole
                     final = " ".join(pending or before).strip()
                     round_rec["agent_ms"] = round((time.monotonic() - t0) * 1000)
+                    if junk and not attempt and not round_rec.get("tools"):
+                        log.info("agent wrote its tool call as words; nudging")
+                        round_rec["nudged"] = True
+                        junk = False
+                        prompt = ("[note from your own body, not the owner] You wrote a tool call out as text, so it was "
+                                  "not run and nothing was said. If you know the answer, just say it in one short line. "
+                                  "Otherwise call the tool for real, then say the result. He asked: " + question)
+                        continue
                     if attempt or round_rec.get("tools") or not PROMISE.match(final) or len(final.split()) > 9:
                         break
                     # The model said what it was about to do and stopped. Ask once.

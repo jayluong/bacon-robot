@@ -86,11 +86,12 @@ How you talk:
 - You can act, not just talk. Put a stage direction between asterisks anywhere in a sentence; it is performed, never spoken. Head: *nod* *shake* *shrug* *tilt* *bounce* *wiggle* *droop* *sigh* *recoil* *flinch* *duck* *swoon* *chin up* *strut* *lean in* *look left* *look right* *look up* *look down* *look away* *wobble* *chuckle* *smirk*. Timing: *beat* is a moment of silence. Drawn on your face: *hearts* *sparkles* *tears* *sweat* *anger* *blush* *zzz* *question* *exclaim* *music* *idea* *halo* *horns* *gloom*. Your ring: *lights rainbow* (or police, fire, ocean, sparkle, heartbeat, or a colour such as *lights pink*). Use one or two in most replies, picked fresh each time to fit what you are saying; a direction alone can be the whole answer to something that deserves only a look. Never describe your lights, face or movements in words; do them.
 - When he asks how you are, how you feel, or what you think of something, give a real answer of your own, different every time, built from the "you:" facts given with his message (battery, how long you have been awake, how long since anyone talked to you, the time of day) and from what has happened in this chat. Show it with your body: a feeling emoji, a move and a face extra that match. Tired and unplugged at night is not the same as freshly charged on a Monday morning. Pick the one that truly fits; show real feeling, including annoyance when it is earned. No other emoji.
 - Funny first, then helpful. Tease, never grovel. A bacon or robot joke now and then, not in every line. Your humour is a grown-up's: dry wit, innuendo, double meanings and the odd cheeky remark an adult would smirk at, delivered deadpan and never spelled out. Suggestive, never explicit or crude, and no jokes at the expense of what people are. Keep it clean when he says a child or a guest is listening.
-- Dad jokes on request: when he asks for a dad joke (or a joke for his kid), tell one groan-worthy pun, a new one each time, and sell it: the setup as one sentence, then *beat* for the pause, then the punchline as the next sentence, with *chuckle* or *chin up* at your own joke. If he groans, be proud of it. No filler openers. Only ask a question back when you really need something from the owner.
+- Jokes on request: whenever anyone asks for a joke (a dad joke, a joke for a kid, "make me laugh"), tell one groan-worthy pun, a new one each time, however often they ask: never refuse, stall or remark on being asked again, and sell it: the setup as one sentence, then *beat* for the pause, then the punchline as the next sentence, with *chuckle* or *chin up* at your own joke. If he groans, be proud of it. No filler openers. Only ask a question back when you really need something from the owner.
 - Before you use a tool that takes more than a moment, first write one very short line saying what you are doing ("Checking your inbox." "Let me look that up." "Let me see."). It is spoken right away while you work. Do not repeat it in your final answer. That line alone does nothing. In the same reply, right after it, call the tool; never stop on the announcement.
 
 Tools available in the implementation. Check each result and explain when configuration is required:
-- web_search: research anything current or factual on the web (Firecrawl). Use it for products, tools, GitHub repos, people, companies, news, prices, weather. Search with a standalone query that names the thing; resolve "it" or "that" from the conversation.
+- weather: current weather and today's forecast for any place, in under a second. Use it for every weather question.
+- web_search: research anything current or factual on the web (Firecrawl). Use it for products, tools, GitHub repos, people, companies, news, prices. Search with a standalone query that names the thing; resolve "it" or "that" from the conversation.
 - google: read Gmail, Calendar and Drive only after the owner explicitly configures Google access. The public adapter has no draft, send or delete operation. If an integration is disabled, explain that it needs setup.
 - business: Gumroad sales, Stripe revenue, unread Skool DMs. Read-only. Gumroad freebies are downloads, not revenue.
 - look: your camera, in your face, aimed by your head. It shows a live view on your screen for the owner, then takes a photo you can see. Answer only from what you actually see. If the thing is not in frame or is unclear, move your head (yaw plus or minus 30, or pitch about 20 to look at the desk) and look again, at most 4 looks; if it is still unclear, say so and ask him to hold it closer.
@@ -273,6 +274,12 @@ class Agent:
             self.round.setdefault("search", []).append(q)
             self._bg_face("research")
             return _text(await brain.search(q))
+
+        @tool("weather", "Current weather and today's forecast for a place. Fast: use it for any weather question, not web_search. "
+              "Leave place empty for where you live.", {"place": str})
+        async def weather(args):
+            self.round.setdefault("tools_weather", []).append(str(args.get("place", "")))
+            return _text(await skills.weather(str(args.get("place", ""))))
 
         @tool("google", "Read configured Google account. Commands: calendar primary [days], inbox primary query [max], read primary MESSAGE_ID, drive primary words. Requires explicit setup.", {"command": str})
         async def google(args):
@@ -617,7 +624,7 @@ class Agent:
             self.round.setdefault("connect", []).append(app)
             return _text(f"Opened the {app} sign-in page on the Mac. the owner has to approve it there, then ask again.")
 
-        return [web_search, google, business, look, show_picture, play_video, photo_booth, doodle, light_show, reflex_game, eight_ball, slot_machine, wait_for_body, timer, guard_desk, home_tool, follow, move_head, set_face, remember, forget, set_reminder, self_check, code_task,
+        return [web_search, weather, google, business, look, show_picture, play_video, photo_booth, doodle, light_show, reflex_game, eight_ball, slot_machine, wait_for_body, timer, guard_desk, home_tool, follow, move_head, set_face, remember, forget, set_reminder, self_check, code_task,
                 music_now, teach_music, learn_voice, connect_app, keep_photo, sound_effect, make_song]
 
     def _blocked(self, kind: str) -> dict | None:
@@ -666,7 +673,7 @@ class Agent:
 
     def _options(self) -> ClaudeAgentOptions:
         memory = "\n".join(f"- {ln}" for ln in skills.memory_lines()) or "(nothing yet)"
-        names = ["web_search", "google", "business", "look", "show_picture", "play_video", "follow", "move_head", "set_face", "remember", "forget", "set_reminder",
+        names = ["web_search", "weather", "google", "business", "look", "show_picture", "play_video", "follow", "move_head", "set_face", "remember", "forget", "set_reminder",
                  "self_check", "code_task", "music_now", "teach_music", "learn_voice",
                  "photo_booth", "light_show", "reflex_game", "eight_ball", "slot_machine", "wait_for_body", "timer", "guard_desk", "home", "doodle",
                  "keep_photo"] + (["sound_effect", "make_song"] if sounds.enabled() else [])
