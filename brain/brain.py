@@ -1565,6 +1565,12 @@ class Brain:
                         self.accent = None
                 if colors is None:
                     colors = moods.frame(mood, tick - start)
+                chars = getattr(self, "characters", None)
+                palette = chars.palette() if chars is not None else None
+                if palette:
+                    # A character with its own colours (the rogue's red and orange): the mood's
+                    # animation keeps its brightness, in his colours.
+                    colors = [[p * max(c) // 255 for p in palette[i % len(palette)]] for i, c in enumerate(colors)]
                 if colors != last:
                     await self.call(mcp, "set_leds", colors=colors)
                     last = colors

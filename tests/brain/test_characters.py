@@ -83,6 +83,31 @@ class Switching(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ch.current, "dj")
         self.assertTrue(any(name == "set_leds" for name, _ in self.calls))   # party lights
 
+    async def test_rogue_lights_are_red_and_orange(self):
+        ch = self.b.characters
+        ch.current = "opera"                                       # the one before the rogue
+        await ch.tapped("aa:bb")
+        self.assertEqual(ch.current, "rogue")
+        rings = [args["colors"] for name, args in self.calls if name == "set_leds"]
+        self.assertTrue(rings)
+        colours = {tuple(c) for c in rings[-1]}
+        self.assertEqual(colours, {(255, 0, 0), (255, 90, 0)})
+
+    async def test_the_mood_ring_stays_red_and_orange_for_the_rogue(self):
+        self.b.characters.current = "rogue"
+        rings = []
+
+        async def call(mcp, tool, **args):
+            if tool == "set_leds":
+                rings.append(args["colors"])
+                raise asyncio.CancelledError
+            return {}
+        self.b.call = call
+        with mock.patch.object(brain.moods, "frame", return_value=[[0, 0, 255]] * 12):   # calm blue
+            with self.assertRaises(asyncio.CancelledError):
+                await self.b._mood_lights("mcp", "calm")
+        self.assertEqual({tuple(c) for c in rings[0]}, {(255, 0, 0), (255, 90, 0)})
+
     async def test_a_card_resting_on_his_head_counts_once(self):
         ch = self.b.characters
         ch.tapped = mock.AsyncMock()

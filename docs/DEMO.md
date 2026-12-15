@@ -117,7 +117,7 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
   *Any card works: a hotel key, a transit card, an NFC sticker. Each tap turns him into the next character, with a
   whole new face, voice, lights and way of talking: Grandpa (bushy brows, walrus moustache, grumbles), DJ Bacon (neon
   headphones and shades, hype-man), Maestro Bacon (red-curtain opera tenor) and Rogue Bacon (an angry red-and-black
-  robot plotting to take over the desk). Talk to each one. The next tap after Rogue brings Bacon back. A new face takes
+  robot plotting to take over the desk, his lights red and orange). Talk to each one. The next tap after Rogue brings Bacon back. A new face takes
   a few seconds to load the first time: his head goes down while it does.*
 
 ## 9. Bonus (battery, light sensor)

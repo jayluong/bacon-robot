@@ -86,7 +86,8 @@ CHARACTERS = {
         name="Rogue Bacon",
         voice="N2lVS1w4EtoT3dr4eOWO",
         look="char_rogue",
-        colour=(120, 0, 200),
+        colour=(255, 40, 0),
+        leds=[[255, 0, 0], [255, 90, 0]] * 6,       # red and orange around the ring (Jay, 15 Dec 2026)
         mood="proud",
         sound=("a deep sinister cartoon villain laugh, mwahaha, with a low rumble of thunder", 2.6),
         moves=[(0, 30, "low"), (-30, 35, "low"), (30, 35, "low"), (0, 40, "low")],
@@ -128,6 +129,10 @@ class Characters:
     def voice(self) -> dict:
         c = CHARACTERS.get(self.current or "")
         return {"speaker_id": c["voice"]} if c else {}
+
+    def palette(self) -> list | None:
+        """The ring colours of the character on now, if it keeps its own (the rogue)."""
+        return CHARACTERS.get(self.current or "", {}).get("leds")
 
     def note(self) -> str:
         c = CHARACTERS.get(self.current or "")
@@ -269,6 +274,8 @@ class Characters:
         if c.get("party"):
             await b.call(mcp, "set_leds", colors=[[255, 0, 0], [255, 140, 0], [255, 255, 0], [0, 255, 0], [0, 120, 255],
                                                   [160, 0, 255]] * 2)
+        elif c.get("leds"):
+            await b.call(mcp, "set_leds", colors=c["leds"])
         else:
             await b.call(mcp, "set_all_leds", r=c["colour"][0], g=c["colour"][1], b=c["colour"][2])
         # Head down while the new face loads: about 8 s the first time (the robot
