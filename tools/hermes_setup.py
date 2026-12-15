@@ -189,7 +189,7 @@ def main() -> None:
         "BACON_TOOLS_TOKEN": keys["BACON_TOOLS_TOKEN"],
     })
     print(f"Hermes home {home} is set up as Bacon's mind (model {model}).")
-    print("Start it:   hermes -p bacon gateway run")
+    print(f"Start it:   hermes -p {home.name} gateway run")
     print("Use it:     set BACON_MIND=hermes in .env and restart the brain")
 
 
