@@ -815,6 +815,8 @@ class Agent:
                     # The model remembers an earlier game and claimed "it's already
                     # open" when it was not (5 Dec 2026): say what is on screen now.
                     note += " [Slot machine: " + ("open on your screen" if self.brain.fun.slot_open(0) else "closed") + ".]"
+                if getattr(self.brain, "characters", None) is not None:
+                    note += self.brain.characters.note()   # a character card is on
                 prompt = (f"[{now}, {skills.TZ.key}; you: {self.brain.state_line()}]{note} the owner says (transcribed from speech, may have mistakes): {question}")
                 for attempt in range(2):
                     async with asyncio.timeout(CONNECT_TIMEOUT_S):

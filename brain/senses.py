@@ -95,6 +95,11 @@ class Senses:
             self.last_touch = time.monotonic()
         elif kind == ("motion", "put_down"):
             self.last_put_down = time.monotonic()
+        chars = getattr(self.brain, "characters", None)
+        if kind[0] == "touch" and chars is not None and await chars.check_touch():
+            # A card tapped on his head presses the touch panel too: the card wins.
+            log.info("touch %s was a character card", kind[1])
+            return
         fun = getattr(self.brain, "fun", None)
         if fun is not None and fun.offer(kind):
             return  # a game was waiting for exactly this

@@ -320,6 +320,8 @@ class HermesAgent(claude_agent.Agent):
                 note = " [Filming mode: the camera is rolling. Say first names only, never an email address, and money as round numbers.]" if skills.filming() else ""
                 if getattr(self.brain, "fun", None) is not None:
                     note += " [Slot machine: " + ("open on your screen" if self.brain.fun.slot_open(0) else "closed") + ".]"
+                if getattr(self.brain, "characters", None) is not None:
+                    note += self.brain.characters.note()   # a character card is on
                 prompt = (f"[{now}, {skills.TZ.key}; you: {self.brain.state_line()}]{note} "
                           f"the owner says (transcribed from speech, may have mistakes): {question}")
                 for attempt in range(2):

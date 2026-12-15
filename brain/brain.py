@@ -36,6 +36,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 import acts
+import characters
 import flattery
 import fun
 import games
@@ -313,6 +314,7 @@ SLEEP = re.compile(r"\b(go (back )?to (sleep|bed)|(take|have) a nap|nap ?time|ti
                    r"get some (sleep|rest)|you can sleep|good ?night|night night)\b", re.I)
 # play_video: longest clip, and where videos he has saved by name live.
 VIDEO_S = float(os.environ.get("BACON_VIDEO_SECONDS", "90"))
+NFC_CARDS = os.environ.get("BACON_NFC", "1") == "1"   # character cards on the head's NFC reader
 VIDEO_DIR = Path(os.environ.get("BACON_VIDEO_DIR", str(Path(__file__).resolve().parents[1] / "videos")))
 # The silence of a *beat* (stage.py), between a joke's setup and its punchline.
 BEAT_S = float(os.environ.get("BACON_BEAT_S", "0.9"))
@@ -328,6 +330,9 @@ FACES = {"default": DEFAULT_FACE, "party": PARTY_FACE, "research": RESEARCH_FACE
 # One look per kind of music (avatar/make_wardrobe.py).
 FACES.update({name: Path(__file__).resolve().parents[1] / "avatar" / f"{name}.rgb565"
               for name in ("hiphop", "classical", "electronic", "rock", "jazz", "ambient")})
+# Whole faces for the character cards (avatar/make_characters.py, brain/characters.py).
+CHARACTER_FACES = tuple(f"char_{n}" for n in ("grandpa", "dj", "opera", "rogue"))
+FACES.update({name: Path(__file__).resolve().parents[1] / "avatar" / f"{name}.rgb565" for name in CHARACTER_FACES})
 # Firmware 19 draws a hat or badge as a small picture over the normal face
 # (57.6 KB against 537.6 KB for a whole face set).
 OVERLAYS = Path(__file__).resolve().parents[1] / "avatar" / "overlays"
@@ -497,6 +502,7 @@ class Brain:
         self.senses = senses.Senses(self)
         self.fun = fun.Fun(self)
         self.acts = acts.Acts(self)
+        self.characters = characters.Characters(self)   # NFC character cards
         # One persistent agent with every tool (agent.py); the old routes
         # below stay as the fallback if it fails.
         self.agent = None
@@ -829,6 +835,13 @@ class Brain:
         asyncio.create_task(self.senses.on_robot_event(body))
         return web.json_response({"ok": True})
 
+    def voice_args(self) -> dict:
+        """The voice for a spoken line: his own, or a character card's (characters.py)."""
+        chars = getattr(self, "characters", None)
+        if chars is not None and TTS_ENGINE == "elevenlabs":
+            return {**VOICE, **chars.voice()}
+        return VOICE
+
     async def with_robot(self, fn):
         headers = {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}
         async with streamablehttp_client(GATEWAY_MCP, headers=headers) as (read, write, _):
@@ -1085,6 +1098,8 @@ class Brain:
             except Exception as exc:
                 log.debug("clear badge: %s", exc)
             self.badge = ""
+        if name == "default" and self.overlays and getattr(self, "characters", None) is not None:
+            name = self.characters.outfit() or name   # a character card's outfit is his face for now
         if self.face_set == name:
             return
         if keep_picture and self.face_set == "picture" and time.monotonic() < self.picture_until:
@@ -1095,9 +1110,15 @@ class Brain:
             if not self.overlays:
                 await self.call(mcp, "load_avatar_set", archive_path=str(FACES[name]), mode="layered")
             elif name == "default":
-                if not self.face_set:   # unknown after an interrupted load: the dizzy eyes may be up
+                if not self.face_set or self.face_set in CHARACTER_FACES:
+                    # unknown after an interrupted load (the dizzy eyes may be up), or a character's whole face
                     await self.call(mcp, "load_avatar_set", archive_path=str(FACES["default"]), mode="layered")
                 await self.call(mcp, "clear_overlay")
+            elif name in CHARACTER_FACES:
+                await self.call(mcp, "clear_overlay")
+                r = await self.call(mcp, "load_avatar_set", archive_path=str(FACES[name]), mode="layered")
+                if not r.get("ok"):
+                    raise RuntimeError(str(r)[:120])
             else:
                 r = await self.call(mcp, "load_avatar_set", archive_path=str(OVERLAYS / f"{name}.overlay"), mode="overlay")
                 if not r.get("ok"):
@@ -1429,7 +1450,7 @@ class Brain:
             return {"raw": text, "isError": result.isError}
 
     async def say(self, mcp: ClientSession, text: str) -> None:
-        await self.call(mcp, "say", text=text, **VOICE)
+        await self.call(mcp, "say", text=text, **self.voice_args())
 
     async def push_line(self, mcp: ClientSession, text: str) -> None:
         """Queue one sentence on the gateway's speaker. Returns at once; the
@@ -1452,7 +1473,7 @@ class Brain:
             self.gesture(mcp, "", moods.read(raw), acts=acts)    # a direction (or a feeling) on its own
             return
         if self.stream_speech:
-            r = await self.call(mcp, "say_push", text=text, **VOICE)
+            r = await self.call(mcp, "say_push", text=text, **self.voice_args())
             if "queued" in r:
                 self.gesture(mcp, text, moods.read(raw), acts=acts)
                 return
@@ -1757,7 +1778,7 @@ class Brain:
             if self.stream_speech:
                 for part in sass.pieces(line):
                     text = part if part == sass.BLEEP else senses.directed(cue, part)
-                    r = await self.call(mcp, "say_push", text=text, **VOICE)
+                    r = await self.call(mcp, "say_push", text=text, **self.voice_args())
                     if "queued" not in r:
                         break
                     spoken = True
@@ -2943,6 +2964,9 @@ def main() -> None:
             asyncio.create_task(brain.agent.keep_warm())
         if sounds.enabled():
             asyncio.create_task(asyncio.to_thread(acts.warm_sounds))   # made once, then cached on disk
+            asyncio.create_task(asyncio.to_thread(characters.warm_sounds))
+        if NFC_CARDS:
+            brain.characters.start()
 
         async def normal_face() -> None:
             # Never leave the party face on after a crash or restart mid-dance,

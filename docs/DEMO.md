@@ -111,6 +111,12 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
   sneezes: eyes squeezed shut, head lifting with each "ah... ah...", then on the "CHOO" his head snaps down and the
   lights burst (in the stolen colour, if he has one). Three sneezes and he quits in a huff. Strokes on his head
   tickle too. No need to touch the screen: red comes a few centimetres out.*
+- **Tap an NFC card on top of his head.** (NFC reader under the head's touch panel)
+  *Any card works: a hotel key, a transit card, an NFC sticker. Each tap turns him into the next character, with a
+  whole new face, voice, lights and way of talking: Grandpa (bushy brows, walrus moustache, grumbles), DJ Bacon (neon
+  headphones and shades, hype-man), Maestro Bacon (red-curtain opera tenor) and Rogue Bacon (an angry red-and-black
+  robot plotting to take over the desk). Talk to each one. The next tap after Rogue brings Bacon back. A new face takes
+  a few seconds to load the first time: his head goes down while it does.*
 
 ## 9. Bonus (battery, light sensor)
 
