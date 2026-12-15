@@ -4,8 +4,9 @@ Each character is a full 14-frame face set (make_sets.py engine), so he looks
 like someone else entirely, and still blinks, makes expressions and moves his
 mouth with his words:
 
-  grandpa  warm skin tone, beady eyes in heavy tortoiseshell glasses, huge white brows,
-           a walrus moustache and white tufts over the ears
+  grandpa  an old robot: a warm-toned faceplate in a bronze frame, rivets, cheek vents,
+           brass bolt ears and an antenna with an amber bulb; beady eyes in heavy
+           tortoiseshell glasses, huge white brows, a walrus moustache, white tufts over the ears
   dj       neon purple, DJ headphones, dark shades with glowing eyes, a
            light-up equaliser along the bottom
   opera    red velvet curtain with gold fringe, a pale face in the spotlight,
@@ -69,16 +70,37 @@ ms.draw_mouth = draw_mouth
 
 WHITE, WHITE_SHADE = (250, 248, 242), (196, 192, 186)
 # A natural, warm skin tone: the old browns (86,64,52 / 104,80,64) read as grey on the screen (Jay, 15 Dec 2026).
+# Still a robot (Jay, same day): the warm tone is his faceplate, set in a bronze frame with brass fittings.
 SKIN, SKIN_EDGE, SKIN_LINE = (234, 186, 150), (214, 160, 124), (186, 126, 96)
+FRAME, BRASS, BRASS_DARK, BULB = (112, 80, 56), (206, 156, 96), (138, 94, 56), (255, 186, 64)
+
+
+def bolt(d, x, y, r):
+    d.ellipse(sc(x - r, y - r, x + r, y + r), fill=BRASS, outline=BRASS_DARK, width=2 * S)
+    d.line(sc(x - r * 0.6, y - r * 0.6, x + r * 0.6, y + r * 0.6), fill=BRASS_DARK, width=2 * S)   # screw slot
 
 
 def pre_grandpa(im, d, st, mood):
-    d.ellipse(sc(-40, -60, 360, 260), fill=SKIN)
-    for y in (30, 40):                                                # forehead wrinkles
-        d.arc(sc(110, y, 210, y + 30), 200, 340, fill=SKIN_LINE, width=3 * S)
+    d.rectangle(sc(0, 0, 320, 240), fill=FRAME)
+    d.rounded_rectangle(sc(12, 27, 308, 236), radius=28 * S, fill=SKIN, outline=BRASS_DARK, width=5 * S)
+    d.line(sc(36, 38, 284, 38), fill=SKIN_LINE, width=3 * S)          # riveted seam across the forehead
+    for x in (52, 106, 214, 268):
+        d.ellipse(sc(x - 4, 34, x + 4, 42), fill=BRASS, outline=BRASS_DARK, width=1 * S)
+    for x in (32, 288):                                               # screws in the lower corners
+        bolt(d, x, 214, 6)
+    for side in (-1, 1):
+        bolt(d, 160 + side * 150, 116, 16)                            # bolt ears, under the white tufts
+        for k in range(3):                                            # cheek vents
+            y = 168 + k * 10
+            x0, x1 = sorted((160 + side * 80, 160 + side * 112))
+            d.rounded_rectangle(sc(x0, y, x1, y + 4), radius=2 * S, fill=SKIN_LINE)
 
 
 def grandpa_on_top(d):
+    d.rectangle(sc(157, 12, 163, 28), fill=BRASS_DARK)                # antenna, with a warm bulb on top
+    d.ellipse(sc(146, 21, 174, 35), fill=BRASS, outline=BRASS_DARK, width=2 * S)
+    d.ellipse(sc(150, 1, 170, 19), fill=BULB, outline=BRASS_DARK, width=2 * S)
+    d.ellipse(sc(155, 5, 161, 10), fill=(255, 236, 180))              # glint
     for side in (-1, 1):
         cx = 160 + side * 62
         for i in range(8):                                            # brows: big drooping tufts
@@ -178,7 +200,7 @@ def rogue_on_top(d):
 
 
 SETS = {
-    "char_grandpa": dict(label="Grandpa", bg=SKIN_EDGE, eye=(36, 22, 16), mouth=(96, 40, 32), inner=(170, 74, 64),
+    "char_grandpa": dict(label="Grandpa", bg=FRAME, eye=(36, 22, 16), mouth=(96, 40, 32), inner=(170, 74, 64),
                          accent=(220, 140, 120), shape="dot", r=9, gap=62, eye_y=104, mouth_y=192, line=6,
                          rest="flat", pre=pre_grandpa, post=over(grandpa_on_top),
                          glasses=dict(kind="round", color=(150, 92, 40), width=9, w=32, h=27, tint=(236, 226, 204))),
