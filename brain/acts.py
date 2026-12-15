@@ -38,6 +38,7 @@ import wave
 from pathlib import Path
 
 import fun
+import life
 import lines as phrases
 import moods
 import paths
@@ -419,7 +420,7 @@ class Acts:
             return {}
 
     async def look_ahead(self, mcp) -> None:
-        pitch = int(os.environ.get("BACON_EYE_LEVEL", "50"))
+        pitch = life.EYE_LEVEL
         await self.brain.call(mcp, "move_head", yaw=0, pitch=pitch, speed="mid")
 
     def can_shut_eyes(self) -> bool:
@@ -629,9 +630,9 @@ class Acts:
         log.info("sneeze: ah at %s, choo at %.2f s", ", ".join(f"{t:.2f}" for t in inhales), choo)
         try:
             a = await b.call(mcp, "get_head_angles")
-            yaw, pitch = int(a.get("yaw", 0)), int(a.get("pitch", 50))
+            yaw, pitch = int(a.get("yaw", 0)), int(a.get("pitch", life.EYE_LEVEL))
         except Exception:
-            yaw, pitch = 0, 50
+            yaw, pitch = 0, life.EYE_LEVEL
         stolen = self.stolen_colour()
         burst = list(stolen[0]) if stolen else [255, 255, 255]
 

@@ -22,6 +22,7 @@ import logging
 import random
 import time
 
+import life
 import nfc
 
 log = logging.getLogger("bacon.characters")
@@ -255,7 +256,7 @@ class Characters:
             self.current = None
             await b.use_face(mcp, "default")
             await b.call(mcp, "clear_leds")
-            await b.call(mcp, "move_head", yaw=0, pitch=50, speed="mid")
+            await b.call(mcp, "move_head", yaw=0, pitch=life.EYE_LEVEL, speed="mid")
             await b.say(mcp, random.choice(["Phew. Back to plain old Bacon.", "And I'm me again. What happened?",
                                             "Bacon's back. Did I say anything weird?"]))
             return
