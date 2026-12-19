@@ -24,6 +24,10 @@ WAKES = [
     # over a song through the robot's mic (13 Dec 2026)
     ("Say, Baker, what is the capital of Japan?", "what is the capital of Japan?"),
     ("Stay Bacon, play a video of a dog surfing.", "play a video of a dog surfing."),
+    # in a busy room (18 Dec 2026)
+    ("Hey vacant, I love you.", "I love you."),
+    ("They vacant. It's gangster time.", "It's gangster time."),
+    ("Say bacon, tell me a death joke.", "tell me a death joke."),
 ]
 
 NOT_WAKES = [
@@ -41,6 +45,10 @@ NOT_WAKES = [
     "The baker said hi",
     "stay baking cookies with me",
     "Say what you want",
+    "Say bacon and eggs",
+    "They began to leave",
+    "They vacated the room at noon",
+    "The house is vacant",
 ]
 
 DANCE_STOPS = [

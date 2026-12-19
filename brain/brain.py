@@ -337,6 +337,43 @@ JOKE_BUTTONS = [
 ]
 
 
+# Jokes he told lately, so a joke asked for again is a new one: the same egg joke came
+# back eight hours later, in a fresh conversation (18 Dec 2026).
+JOKES_FILE = paths.STATE_DIR / "jokes.json"
+JOKES_KEPT = 30
+
+
+def recent_jokes() -> list[str]:
+    try:
+        return [j for j in json.loads(JOKES_FILE.read_text()) if isinstance(j, str)]
+    except Exception:
+        return []
+
+
+def keep_joke(answer: str) -> None:
+    """Remember a joke's setup (the first sentence, without stage directions)."""
+    lines = [re.sub(r"^[^A-Za-z0-9]+", "", x).strip() for x in re.split(r"(?<=[.?!])\s+", stage.strip(answer).strip())]
+    # The setup is the question ("Why don't scientists trust atoms?"), after any opener
+    # ("A dad joke, huh? Alright, here we go."): the longest question, else the first line.
+    asks = [x for x in lines if x.endswith("?") and len(x.split()) >= 4]
+    setup = (max(asks, key=len) if asks else lines[0] if lines else "")[:120]
+    if len(setup.split()) < 3:
+        return
+    jokes = [j for j in recent_jokes() if j.lower() != setup.lower()] + [setup]
+    try:
+        JOKES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        JOKES_FILE.write_text(json.dumps(jokes[-JOKES_KEPT:], indent=1))
+    except OSError as exc:
+        log.debug("joke not kept: %s", exc)
+
+
+def with_told_jokes(question: str) -> str:
+    told = recent_jokes()[-12:]
+    if not told:
+        return question
+    return question + " [Jokes you told lately; tell a different one: " + " | ".join(told) + "]"
+
+
 def warm_joke_sounds() -> None:
     """Make the rimshot now, so the first joke does not wait on ElevenLabs."""
     for kind, *rest in JOKE_BUTTONS:
@@ -2124,7 +2161,8 @@ class Brain:
         async def say(line: str) -> None:
             await self.push_line(mcp, line)
 
-        task = asyncio.create_task(self.agent.ask(mcp, question, round_rec, say))
+        asked = with_told_jokes(question) if self.joke_round else question
+        task = asyncio.create_task(self.agent.ask(mcp, asked, round_rec, say))
         done, _ = await asyncio.wait({task}, timeout=6.0)
         if not done and not self.agent.spoke_interim and ASKS_MORE.search(question):
             # Only for something that sounds like a request: overheard talk
@@ -2134,6 +2172,8 @@ class Brain:
         if not done and (self.agent.spoke_interim or ASKS_MORE.search(question)):
             await self.express(mcp, "still", keep=True, face=False)
         answer = await task
+        if answer and (self.joke_round or self.joke_paused):   # asked for one, or he told one (*beat*)
+            keep_joke(answer)
         if "look" in (round_rec.get("tools") or []):
             round_rec["route"] = "agent-vision"
         return answer

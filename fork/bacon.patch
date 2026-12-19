@@ -11800,10 +11800,10 @@ index a235f17..dc784b1 100644
      return app
 diff --git a/gateway/stackchan_mcp/ears.py b/gateway/stackchan_mcp/ears.py
 new file mode 100644
-index 0000000..a8ea5c4
+index 0000000..594236e
 --- /dev/null
 +++ b/gateway/stackchan_mcp/ears.py
-@@ -0,0 +1,1200 @@
+@@ -0,0 +1,1206 @@
 +"""Always-on ears for Bacon (Mac-side wake word and utterances).
 +
 +The robot's on-chip MultiNet wake word is too weak for a custom English
@@ -11889,7 +11889,9 @@ index 0000000..a8ea5c4
 +                          # over music through the robot's mic: "Say, Baker, what is ..." (13 Dec 2026)
 +                          "baker", "bakers",
 +                          # a British voice: "Hey, Vegas, tell me a joke" (14 Dec 2026)
-+                          "vegas")}
++                          "vegas",
++                          # a busy room: "Hey vacant, I love you." (18 Dec 2026)
++                          "vacant")}
 +WAKE_STRONG_MIN_LOGPROB = float(os.environ.get("STACKCHAN_EARS_WAKE_STRONG_MIN_LOGPROB", "-1.25"))
 +# the bare name ("Bacon, what time is it?") wakes it only with
 +# STACKCHAN_WAKE_BARE=1. Off: the owner wants "Hey Bacon" only (7 Dec 2026).
@@ -11917,9 +11919,13 @@ index 0000000..a8ea5c4
 +    lead = r"(?i)^\W*((so|um|uh|oh|and|alright|yeah|well|now)\W+){0,2}"
 +    # "Say, Baker" and "Stay Bacon" are Whisper's "hey" over music and room noise
 +    # (13 Dec 2026). "say," counts before any spelling of the name ("say bacon"
-+    # is ordinary speech); "stay" only before the name itself.
++    # is ordinary speech); "stay" only before the name itself. "Say bacon, tell me a
++    # dad joke" (a comma after the name) and "They vacant. It's gangster time." were
++    # missed in a busy room (18 Dec 2026): "say" before the name and a pause, "they"
++    # before the name or "vacant" ("they began" is ordinary speech).
 +    hey = (r"(hey\W+there|hey\W+hey|hey|hi|yo|okay|ok|hello|hay|heya|hiya|hei|ey|oi|say(?=,)"
-+           r"|stay(?=\W+(?:%s)(?![\w])))" % true)
++           r"|say(?=\W+(?:%s)\s*[,.!?])|they(?=\W+(?:%s|vacant)(?![\w]))"
++           r"|stay(?=\W+(?:%s)(?![\w])))" % (true, true, true))
 +    return (
 +        re.compile(lead + hey + r"\W+(%s)\b[\s,.!?:;-]*" % alt),
 +        re.compile(lead + r"(a|ay|aye|eh|hate)\W+(%s)(?![\w'])(\s*[,.!?:;]+\s*|\s*$)" % true),

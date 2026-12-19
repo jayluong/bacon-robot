@@ -83,7 +83,9 @@ _SOUNDS_LIKE = {"bacon": ("bacon", "bacons", "bacon's", "bakon", "baken", "bakin
                           # over music through the robot's mic: "Say, Baker, what is ..." (13 Dec 2026)
                           "baker", "bakers",
                           # a British voice: "Hey, Vegas, tell me a joke" (14 Dec 2026)
-                          "vegas")}
+                          "vegas",
+                          # a busy room: "Hey vacant, I love you." (18 Dec 2026)
+                          "vacant")}
 WAKE_STRONG_MIN_LOGPROB = float(os.environ.get("STACKCHAN_EARS_WAKE_STRONG_MIN_LOGPROB", "-1.25"))
 # the bare name ("Bacon, what time is it?") wakes it only with
 # STACKCHAN_WAKE_BARE=1. Off: the owner wants "Hey Bacon" only (7 Dec 2026).
@@ -111,9 +113,13 @@ def build_wake(name: str, extra: str = "") -> tuple[re.Pattern, re.Pattern, re.P
     lead = r"(?i)^\W*((so|um|uh|oh|and|alright|yeah|well|now)\W+){0,2}"
     # "Say, Baker" and "Stay Bacon" are Whisper's "hey" over music and room noise
     # (13 Dec 2026). "say," counts before any spelling of the name ("say bacon"
-    # is ordinary speech); "stay" only before the name itself.
+    # is ordinary speech); "stay" only before the name itself. "Say bacon, tell me a
+    # dad joke" (a comma after the name) and "They vacant. It's gangster time." were
+    # missed in a busy room (18 Dec 2026): "say" before the name and a pause, "they"
+    # before the name or "vacant" ("they began" is ordinary speech).
     hey = (r"(hey\W+there|hey\W+hey|hey|hi|yo|okay|ok|hello|hay|heya|hiya|hei|ey|oi|say(?=,)"
-           r"|stay(?=\W+(?:%s)(?![\w])))" % true)
+           r"|say(?=\W+(?:%s)\s*[,.!?])|they(?=\W+(?:%s|vacant)(?![\w]))"
+           r"|stay(?=\W+(?:%s)(?![\w])))" % (true, true, true))
     return (
         re.compile(lead + hey + r"\W+(%s)\b[\s,.!?:;-]*" % alt),
         re.compile(lead + r"(a|ay|aye|eh|hate)\W+(%s)(?![\w'])(\s*[,.!?:;]+\s*|\s*$)" % true),
