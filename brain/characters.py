@@ -162,10 +162,17 @@ class Characters:
                 uid = await self.reader.poll(mcp)
             except nfc.Busy:
                 return None                        # skipped while a card transfer runs
-            except Exception as exc:
+            except RuntimeError as exc:            # the reader said no: the session is fine
                 log.debug("nfc look: %s", exc)
                 self.reader.ready = False
                 return None
+            except Exception as exc:
+                # The session itself is gone: the gateway ends it when the robot drops off
+                # Wi-Fi. Kept, it failed once a minute for seven hours after he was back
+                # (18 Dec 2026); watch() opens a new one.
+                log.debug("nfc look: %r; new session", exc)
+                self.reader.ready = False
+                raise
         return uid
 
     async def seen(self, uid: str | None) -> None:

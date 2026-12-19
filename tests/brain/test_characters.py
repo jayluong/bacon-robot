@@ -145,5 +145,40 @@ class BusyReader(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(b.characters.reader.ready)
 
 
+class LostSession(unittest.IsolatedAsyncioTestCase):
+    """18 Dec 2026: after the robot dropped off Wi-Fi, every look failed with
+    "Session terminated" once a minute for seven hours on the same dead session."""
+
+    async def test_a_dead_session_is_replaced(self):
+        from mcp.shared.exceptions import McpError
+        from mcp.types import ErrorData
+        b = brain.Brain()
+        sessions = []
+
+        async def call(mcp, tool, **args):
+            if mcp == "dead":
+                raise McpError(ErrorData(code=32600, message="Session terminated"))
+            raise asyncio.CancelledError          # the second session works: stop the test here
+        b.call = call
+
+        async def with_robot(fn):
+            sessions.append("dead" if not sessions else "new")
+            return await fn(sessions[-1])
+        b.with_robot = with_robot
+        with mock.patch.object(characters.asyncio, "sleep", mock.AsyncMock()):
+            with self.assertRaises(asyncio.CancelledError):
+                await b.characters.watch()
+        self.assertEqual(sessions, ["dead", "new"])
+
+    async def test_a_reader_that_says_no_keeps_the_session(self):
+        b = brain.Brain()
+
+        async def call(mcp, tool, **args):
+            return {"ok": False, "error": "i2c"}
+        b.call = call
+        self.assertIsNone(await b.characters.look("mcp"))
+        self.assertFalse(b.characters.reader.ready)
+
+
 if __name__ == "__main__":
     unittest.main()
