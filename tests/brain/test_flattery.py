@@ -96,3 +96,17 @@ class Flattered(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Spree(unittest.TestCase):
+    """18 Dec 2026: three compliments, each with its own "Hey Bacon", and no crown."""
+
+    def test_compliments_a_minute_apart_count_together_across_chats(self):
+        times = []
+        self.assertEqual([flattery.count(times, t) for t in (0, 50, 100)], [1, 2, 3])
+
+    def test_a_long_gap_starts_again(self):
+        times = []
+        flattery.count(times, 0)
+        flattery.count(times, 30)
+        self.assertEqual(flattery.count(times, 30 + flattery.SPREE_S + 1), 1)

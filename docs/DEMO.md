@@ -82,7 +82,7 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
   *The ring turns red and he shakes his head. He swears back, and every swear word is a TV bleep.*
   *Swear at him for real ("Hey Bacon, f\*\*\* you") and he also flips you the bird on his screen while he answers.*
   *Two more insults and he's done with you: "Hmph." Then he turns his head away.*
-- **Then flatter him, in one chat:** "Hey Bacon, you're so cute."
+- **Then flatter him, in one chat or a minute apart:** "Hey Bacon, you're so cute."
   *He blushes, the ring beats pink, and he ducks his head shyly with a bashful line.*
   **"I love you, Bacon."** *Heart eyes fill his screen with hearts floating up.*
   **"You're the coolest robot ever."** *Third compliment: his ego explodes. Gold crown and shades, gold ring, chin up:

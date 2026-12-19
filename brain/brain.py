@@ -2383,7 +2383,6 @@ class Brain:
         last_route = first.get("resume_route", "")
         unclear = 0
         insults = 0
-        compliments = 0
         for n in range(MAX_ROUNDS + 1):
             if n == MAX_ROUNDS:
                 await self.express(mcp, "rest")
@@ -2449,8 +2448,10 @@ class Brain:
                 question = await self.await_speech(mcp, FOLLOW_UP_MS / 1000, cue=True)
                 continue
             if flattery.ENABLED and flattery.is_compliment(question):
-                compliments += 1
-                diva = compliments >= flattery.DIVA_AFTER
+                spree = self.__dict__.setdefault("compliment_times", [])
+                diva = flattery.count(spree, time.monotonic()) >= flattery.DIVA_AFTER
+                if diva:
+                    spree.clear()
                 rounds.append({"question": question, "route": "flattery", "answer": "(diva)" if diva else "(flustered)"})
                 last_route = "flattery"
                 await self.flattered(mcp, big=flattery.is_big(question), diva=diva)

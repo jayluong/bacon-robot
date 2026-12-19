@@ -106,7 +106,9 @@ def parse(text: str) -> tuple[str, dict]:
             return " "
         if SILENT.match(m.group(1).strip()) or len(m.group(1).split()) >= 2:
             return " "                                  # a direction with nothing to do here
-        return m.group(0)                               # one unknown word: emphasis, keep it
+        if m.group(1).strip()[0].islower() and not re.search(r"[A-Za-z0-9][^.!?]*$", TAG.sub(" ", text[:m.start()])):
+            return " "                                  # opens a sentence: "*scans* No intruder." (18 Dec 2026)
+        return m.group(0)                               # one unknown word mid-sentence: emphasis, keep it
 
     words = TAG.sub(take, text)
     return re.sub(r"\s+([,.!?])", r"\1", re.sub(r"[ \t]{2,}", " ", words)).strip(), acts

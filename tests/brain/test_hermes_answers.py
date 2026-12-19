@@ -106,6 +106,23 @@ class Answers(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rec.get("nudged"))
         self.assertIn("called no tool", self.prompts[1])
 
+    async def test_a_claim_that_it_is_done_with_no_tool_is_followed_up_at_any_length(self):
+        # 18 Dec 2026, both with no tool call and no sentry.
+        for claim in ("Starting guard desk protocol. Red lens active. Monitoring for intruders.",
+                      "Sentry mode engaged. Red lens locked. Stand by."):
+            self.prompts.clear()
+            self.replies(claim, "Sentry on.")
+            _, rec = await self.ask()
+            self.assertTrue(rec.get("nudged"), claim)
+            self.assertIn("called no tool", self.prompts[1])
+
+    async def test_ordinary_answers_are_not_taken_for_claims(self):
+        from agent import unkept
+        for line in ("Tokyo, obviously.", "I'm feeling great, battery's at eighty percent and I've been up two hours.",
+                     "Let me tell you, that's the best joke I've heard all week and I've heard a lot of them.",
+                     "Why did the egg cross the road? Because it was set on it."):
+            self.assertFalse(unkept(line), line)
+
     async def test_the_promise_pattern(self):
         from agent import PROMISE
         for line in ("Writing your sad coffee song now.", "Starting sentry mode now.", "Cooking up a song.", "Drawing it now."):

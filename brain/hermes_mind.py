@@ -33,7 +33,7 @@ import aiohttp
 
 import agent as claude_agent
 import skills
-from agent import ANSWER_TIMEOUT_S, IDLE_RESET_S, MAX_TURNS_PER_SESSION, PROMISE
+from agent import ANSWER_TIMEOUT_S, IDLE_RESET_S, MAX_TURNS_PER_SESSION, unkept
 from speech import IGNORE, SentenceChunker
 
 log = logging.getLogger("bacon.mind")
@@ -358,7 +358,7 @@ class HermesAgent(claude_agent.Agent):
                                   "not run and nothing was said. If you know the answer, just say it in one short line. "
                                   "Otherwise call the tool for real, then say the result. He asked: " + question)
                         continue
-                    if attempt or round_rec.get("tools") or not PROMISE.match(final) or len(final.split()) > 9:
+                    if attempt or round_rec.get("tools") or not unkept(final):
                         break
                     # The model said what it was about to do and stopped. Ask once.
                     log.info("agent promised %r without a tool call; nudging", final[:60])

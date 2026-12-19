@@ -81,6 +81,17 @@ PROMISE = re.compile(r"(?i)^\W*(let me|lemme|let's|checking|looking|searching|ta
                      # "Writing your sad coffee song now." and no song (14 Dec 2026)
                      r"writing|making|composing|drawing|cooking up|whipping up|working on|putting together|creating|"
                      r"generating|recording|spinning up|firing up|warming up)\b")
+# Said as though it were already done, anywhere in a reply of any length: "Starting guard desk
+# protocol. Red lens active. Monitoring for intruders." and "Sentry mode engaged. Red lens locked.
+# Stand by." with no tool call and no sentry (18 Dec 2026).
+CLAIM = re.compile(r"(?i)\b(sentry|guard|red lens|lens|protocol|\w+ mode|timer|countdown|light show|alarm)\b[^.!?]{0,24}?"
+                   r"\b(engaged|activated|active|armed|locked|online|running|started|set|is on|now on)\b|"
+                   r"\b(monitoring for|scanning for|watching for|on guard|stand by)\b")
+
+
+def unkept(said: str) -> bool:
+    """He says he did something that needs a tool, and called none."""
+    return bool(CLAIM.search(said) or (PROMISE.match(said) and len(said.split()) <= 9))
 COMPOSIO_BADGE = Path(__file__).resolve().parent.parent / "avatar" / "overlays" / "composio.overlay"
 CMD_ENV = {**os.environ, "PATH": f"{Path.home()}/.local/bin:{Path.home()}/.codex/bin:/opt/homebrew/bin:/usr/bin:/bin"}
 
@@ -894,7 +905,7 @@ class Agent:
                                 if getattr(msg, "is_error", False):
                                     log.warning("agent result error: %s", getattr(msg, "result", ""))
                     said = " ".join(pending).strip()
-                    if attempt or round_rec.get("tools") or not PROMISE.match(said) or len(said.split()) > 9:
+                    if attempt or round_rec.get("tools") or not unkept(said):
                         break
                     # The model said what it was about to do and stopped (seen with
                     # reasoning off: "Let me look around." and no head move). Ask once.

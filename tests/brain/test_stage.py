@@ -44,6 +44,9 @@ class Parse(unittest.TestCase):
         self.assertEqual(stage.parse("*chuckle* *dramatic pause* Because."), ("Because.", {"move": "chuckle", "pause": "before"}))
         self.assertEqual(stage.parse("*deadpan* Sure."), ("Sure.", {}))
         self.assertEqual(stage.parse("*Sure* thing. **Hello** there."), ("*Sure* thing. **Hello** there.", {}))
+        # 18 Dec 2026: "scans No intruder detected." was spoken.
+        self.assertEqual(stage.parse("*scans* No intruder detected."), ("No intruder detected.", {}))
+        self.assertEqual(stage.parse("Nope. *squints* Not today."), ("Nope. Not today.", {}))
         self.assertEqual(brain.clean_for_speech("*does a backflip* That is *really* big. *hearts*"), "That is really big.")
 
     def test_every_name_it_can_return_exists(self):

@@ -3,7 +3,7 @@
   a compliment        blush face, a pink heartbeat on the ring, he ducks his
                       head shyly and says something bashful
   a big one           ("I love you", "best robot ever") hearts on his screen too
-  three in one chat   his ego explodes: crown and shades (the diva outfit), a
+  three in a minute   his ego explodes: crown and shades (the diva outfit), a
                       gold ring, chin up, and a line fit for a superstar
 
 is_compliment() only counts a line that is mostly praise aimed at him: "you're
@@ -21,6 +21,17 @@ import re
 ENABLED = os.environ.get("BACON_FLATTERY", "1") == "1"
 DIVA_AFTER = 3            # compliments in one chat before his ego explodes
 DIVA_HOLD_S = 25          # the crown and shades stay this long
+# Compliments a minute or less apart count together even across chats: in a busy room each
+# one tends to come with its own "Hey Bacon", which starts a new chat (18 Dec 2026).
+SPREE_S = float(os.environ.get("BACON_COMPLIMENT_SPREE_S", "60"))
+
+
+def count(times: list[float], now: float) -> int:
+    """Add a compliment at `now` to `times` and return how many in a row are a spree long."""
+    if times and now - times[-1] > SPREE_S:
+        times.clear()
+    times.append(now)
+    return len(times)
 
 _NICE = (r"(so\s+|really\s+|very\s+|super\s+|such\s+an?\s+|the\s+|an?\s+|pretty\s+|totally\s+|actually\s+)*"
          r"(cute|cutie|smart|clever|awesome|amazing|adorable|cool|funny|hilarious|handsome|beautiful|gorgeous|"
