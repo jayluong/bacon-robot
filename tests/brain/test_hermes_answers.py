@@ -51,6 +51,21 @@ class Answers(unittest.IsolatedAsyncioTestCase):
         self.assertIn("tool call out as text", self.prompts[1])
         self.assertEqual(final, "Tokyo. Easy one.")
 
+    async def test_a_tool_name_written_before_the_real_call_does_not_silence_the_answer(self):
+        # GLM 5.4 on 22 Dec 2026: "*mcp__bacon__web_search*", then the real search, then the forecast.
+        async def run(prompt, on_delta, on_tool):
+            self.prompts.append(prompt)
+            await on_tool("mcp__bacon__weather")
+            await on_delta("*mcp__bacon__web_search*")
+            await on_tool("mcp__bacon__web_search")
+            await on_delta("Sixty six and sunny. Rain from Christmas Eve.")
+            return "Sixty six and sunny. Rain from Christmas Eve."
+        self.mind._run = run
+        final, rec = await self.ask()
+        self.assertEqual(self.said, ["Sixty six and sunny.", "Rain from Christmas Eve."])
+        self.assertEqual(len(self.prompts), 1)
+        self.assertEqual(final, "Sixty six and sunny. Rain from Christmas Eve.")
+
     async def test_the_nudge_stays_in_the_same_conversation_and_repeats_the_question(self):
         sessions = []
         answers = [WRITTEN_CALL, "Tokyo."]

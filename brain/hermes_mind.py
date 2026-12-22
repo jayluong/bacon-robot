@@ -310,9 +310,12 @@ class HermesAgent(claude_agent.Agent):
                 await emit(chunker.feed(text))
 
             async def on_tool(name: str) -> None:
-                nonlocal looping
+                nonlocal looping, junk
                 started()
                 await emit(chunker.flush())                  # the line before the tool call
+                # GLM writes "*mcp__bacon__web_search*" and then makes the call for real: the text
+                # was only a label. Without this the forecast after it was never said (22 Dec 2026).
+                junk = False
                 used = round_rec.get("tools", [])
                 # Look again only after aiming somewhere new: a second photo from the same spot,
                 # taken while he still talked about the first, held the camera 8 s (14 Dec 2026).
