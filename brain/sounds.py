@@ -155,6 +155,20 @@ def _slug(text: str, words: int = 6) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", text.lower())[:words])[:48] or "sound"
 
 
+# Effects peak this far below full scale. At 0.9, a rimshot's cymbal cracked and broke up on
+# the robot's speaker, far louder than his voice (22 Dec 2026).
+EFFECT_PEAK = float(os.environ.get("BACON_EFFECT_PEAK", "0.45"))
+
+
+def leveled(samples: np.ndarray) -> np.ndarray:
+    """No louder than EFFECT_PEAK of full scale."""
+    peak = float(np.abs(samples.astype(np.float32)).max()) if len(samples) else 0.0
+    ceiling = EFFECT_PEAK * 32767
+    if peak <= ceiling * 1.02:
+        return samples
+    return (samples.astype(np.float32) * (ceiling / peak)).astype(np.int16)
+
+
 def effect(what: str, seconds: float | None = None) -> str:
     """A WAV of this sound, made now or taken from the ones already made."""
     what = " ".join(str(what).split())[:300]
@@ -165,6 +179,13 @@ def effect(what: str, seconds: float | None = None) -> str:
     name = hashlib.sha1(f"{what.lower()}|{seconds or ''}".encode()).hexdigest()[:10]
     path = EFFECTS_DIR / f"{_slug(what)}-{name}.wav"
     if path.exists():
+        try:
+            samples = read(str(path))
+            quieter = leveled(samples)
+            if quieter is not samples:                 # made before EFFECT_PEAK: level it once
+                _write(path, quieter)
+        except (OSError, wave.Error, ValueError) as exc:
+            log.debug("sound %s not leveled: %s", path.name, exc)
         return str(path)
     body: dict = {"text": what}
     if seconds:
@@ -173,6 +194,7 @@ def effect(what: str, seconds: float | None = None) -> str:
     samples = to_mono(_post("sound-generation", body, timeout=60))
     if len(samples) > int(EFFECT_MAX_S * RATE):          # left to itself it may run long
         samples = _faded(samples[:int(EFFECT_MAX_S * RATE)], 0.3)
+    samples = leveled(samples)
     _write(path, samples)
     log.info("sound %r: %.1f s of audio in %.1f s", what[:60], len(samples) / RATE, time.monotonic() - started)
     return str(path)
