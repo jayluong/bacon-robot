@@ -9,8 +9,6 @@ mouth with his words:
            tortoiseshell glasses, huge white brows, a walrus moustache, white tufts over the ears
   dj       neon purple, DJ headphones, dark shades with glowing eyes, a
            light-up equaliser along the bottom
-  opera    red velvet curtain with gold fringe, a pale face in the spotlight,
-           arched brows, a curled black moustache, rosy cheeks
   rogue    an angry robot: dark metal panel, glowing red eyes under heavy
            red-edged brow plates slanted down to the nose, a mean slanted mouth
 
@@ -143,32 +141,6 @@ def pre_dj(im, d, st, mood):
         d.rounded_rectangle(sc(x - 14, 76, x + 14, 138), radius=10 * S, outline=NEON_C, width=3 * S)
 
 
-# -- opera --------------------------------------------------------------------
-
-GOLD = (240, 190, 70)
-
-
-def pre_opera(im, d, st, mood):
-    for i in range(0, 330, 22):                                       # curtain folds
-        d.rectangle(sc(i, 0, i + 11, 240), fill=(88, 0, 18))
-    d.ellipse(sc(44, 24, 276, 236), fill=(255, 226, 196))             # face in the spotlight
-    d.rectangle(sc(0, 0, 320, 14), fill=GOLD)                         # gold fringe
-    for x in range(6, 320, 16):
-        d.polygon(sc(x - 5, 14, x + 5, 14, x, 28), fill=GOLD)
-
-
-def opera_on_top(d):
-    for side in (-1, 1):                                              # high dramatic brows
-        cx = 160 + side * 58
-        d.arc(sc(cx - 30, 54, cx + 30, 100), 200, 340, fill=(40, 16, 10), width=6 * S)
-    my = 162                                                          # curled moustache
-    for side in (-1, 1):
-        pts = [(160, my), (160 + side * 20, my - 6), (160 + side * 40, my), (160 + side * 46, my - 14),
-               (160 + side * 40, my - 20), (160 + side * 52, my - 18), (160 + side * 50, my + 2),
-               (160 + side * 30, my + 8), (160, my + 6)]
-        poly(d, pts, (40, 16, 10), S)
-
-
 # -- rogue --------------------------------------------------------------------
 
 
@@ -207,9 +179,6 @@ SETS = {
     "char_dj": dict(label="DJ", bg=(24, 4, 44), eye=NEON_C, mouth=(255, 255, 255), inner=NEON_M, accent=NEON_M,
                     shape="dot", r=8, gap=60, eye_y=98, mouth_y=170, line=6, rest="smile", pre=pre_dj,
                     glasses=dict(kind="square", color=NEON_M, width=5, w=44, h=28, tint=(8, 8, 12))),
-    "char_opera": dict(label="Maestro", bg=(128, 8, 30), eye=(40, 16, 10), mouth=(110, 10, 24), inner=(220, 60, 70),
-                       accent=(255, 150, 150), shape="dot", r=10, gap=58, eye_y=112, mouth_y=190, line=6, rest="o",
-                       cheeks=True, pre=pre_opera, post=over(opera_on_top)),
     "char_rogue": dict(label="Rogue", bg=(14, 12, 14), eye=(255, 60, 40), mouth=(230, 20, 24), inner=(40, 0, 0),
                        accent=(255, 60, 50), shape="dot", r=17, gap=62, eye_y=104, mouth_y=180, line=7, rest="flat",
                        pre=pre_rogue, post=over(rogue_on_top)),

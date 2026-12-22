@@ -85,7 +85,7 @@ class Switching(unittest.IsolatedAsyncioTestCase):
 
     async def test_rogue_lights_are_red_and_orange(self):
         ch = self.b.characters
-        ch.current = "opera"                                       # the one before the rogue
+        ch.current = "dj"                                          # the one before the rogue
         await ch.tapped("aa:bb")
         self.assertEqual(ch.current, "rogue")
         rings = [args["colors"] for name, args in self.calls if name == "set_leds"]

@@ -394,7 +394,7 @@ FACES = {"default": DEFAULT_FACE, "party": PARTY_FACE, "research": RESEARCH_FACE
 FACES.update({name: Path(__file__).resolve().parents[1] / "avatar" / f"{name}.rgb565"
               for name in ("hiphop", "classical", "electronic", "rock", "jazz", "ambient")})
 # Whole faces for the character cards (avatar/make_characters.py, brain/characters.py).
-CHARACTER_FACES = tuple(f"char_{n}" for n in ("grandpa", "dj", "opera", "rogue"))
+CHARACTER_FACES = tuple(f"char_{n}" for n in ("grandpa", "dj", "rogue"))
 FACES.update({name: Path(__file__).resolve().parents[1] / "avatar" / f"{name}.rgb565" for name in CHARACTER_FACES})
 # Firmware 19 draws a hat or badge as a small picture over the normal face
 # (57.6 KB against 537.6 KB for a whole face set).

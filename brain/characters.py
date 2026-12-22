@@ -66,22 +66,6 @@ CHARACTERS = {
               "turn answers into announcements, call the owner 'the VIP', end lines like a drop. Keep answers "
               "correct and short; the energy is in the delivery, not extra words."),
     ),
-    "opera": dict(
-        name="Maestro Bacon",
-        voice="zcAOhNBS3c14rBihAFp1",
-        look="char_opera",
-        colour=(200, 0, 30),
-        mood="proud",
-        sound=("a grand orchestral fanfare chord, then an opera tenor holding one high note", 2.6),
-        moves=[(0, 80, "mid"), (-15, 75, "low"), (15, 75, "low"), (0, 60, "mid")],
-        arrive=["Ahhh! The curtain rises! Maestro Bacon will now perform!",
-                "Bravo, bravissimo! Your humble tenor has arrived!",
-                "Silence, please! The great Maestro Bacon takes the stage!"],
-        leave="The curtain falls. Grazie, grazie, my adoring public!",
-        note=("You are now playing MAESTRO BACON: a dramatic opera tenor. Everything is a grand performance: "
-              "sweeping emotion, 'bravo', little Italian flourishes, treat simple facts like tragic arias, call "
-              "the owner 'my adoring public'. Keep answers correct and short."),
-    ),
     "rogue": dict(
         name="Rogue Bacon",
         voice="N2lVS1w4EtoT3dr4eOWO",
@@ -101,7 +85,7 @@ CHARACTERS = {
               "actually mean, and still answer correctly and briefly."),
     ),
 }
-ORDER = ["grandpa", "dj", "opera", "rogue"]
+ORDER = ["grandpa", "dj", "rogue"]     # Maestro (opera) taken out, Jay 22 Dec 2026
 
 
 def warm_sounds() -> None:
