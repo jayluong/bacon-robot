@@ -48,7 +48,8 @@ log = logging.getLogger("bacon.acts")
 
 LEDS = fun.LEDS
 
-COLOUR_ASK = re.compile(r"(?i)\bsteal\b.{0,25}\bcolou?rs?\b|\bcolou?r[- ]?thief\b"
+# "They bacon, seal the color" (22 Dec 2026) went to the model, which lit him magenta for half an hour.
+COLOUR_ASK = re.compile(r"(?i)\b(steal|seal|steel)\b.{0,25}\bcolou?rs?\b|\bcolou?r[- ]?thief\b"
                         r"|\b(eat|slurp|suck up|drink)\b.{0,20}\bcolou?rs?\b")
 GIVE_BACK = re.compile(r"(?i)\b(give|spit|put|bring)\b.{0,25}\bback\b|\breturn\b.{0,20}\bcolou?r\b")
 TICKLE_ASK = re.compile(r"(?i)\bticklish\b|\btickl(e|ing)\b.{0,20}\b(you|bacon|your nose|him)\b"
@@ -447,21 +448,26 @@ class Acts:
         try:
             await self.look_ahead(mcp)
             await self.line(mcp, "colour_ready")
-            await b.call(mcp, "camera_preview", seconds=4, restore=False)
-            for n in (6, 4, 2):
-                await self.leds(mcp, rows_lit(n, (255, 255, 255)))
-                await asyncio.sleep(0.7)
-            photo = await b.call(mcp, "take_photo", question="colour thief")
-            await self.leds(mcp, rows_lit(0, OFF))
-            await b.call(mcp, "set_avatar", face="idle")
-            path = photo.get("image_path", "")
-            if not path or not Path(path).exists():
-                await self.line(mcp, "colour_camera")
-                return "camera"
-            found = await asyncio.to_thread(dominant_colour, path)
-            if not found:
+            # "Hold it closer!" then a second look: the camera came back on its own only
+            # when asked again (22 Dec 2026).
+            for attempt in range(2):
+                await b.call(mcp, "camera_preview", seconds=4, restore=False)
+                for n in (6, 4, 2):
+                    await self.leds(mcp, rows_lit(n, (255, 255, 255)))
+                    await asyncio.sleep(0.7)
+                photo = await b.call(mcp, "take_photo", question="colour thief")
+                await self.leds(mcp, rows_lit(0, OFF))
+                await b.call(mcp, "set_avatar", face="idle")
+                path = photo.get("image_path", "")
+                if not path or not Path(path).exists():
+                    await self.line(mcp, "colour_camera")
+                    return "camera"
+                found = await asyncio.to_thread(dominant_colour, path)
+                if found:
+                    break
                 await self.face(mcp, "confused")
-                await self.line(mcp, "colour_none")
+                await self.line(mcp, "colour_none" if not attempt else "colour_give_up")
+            if not found:
                 return "none"
             seen, name, share = found
             colour = led_colour(seen)

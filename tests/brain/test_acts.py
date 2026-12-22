@@ -177,6 +177,30 @@ class Acts(unittest.IsolatedAsyncioTestCase):
             robot = FakeRobot(photo=picture(f"{d}/p.jpg", None))
             self.assertEqual(await b.acts.steal_colour(robot), "none")
         self.assertIsNone(b.acts.stolen_colour())
+        # "Hold it closer!", then a second look before he gives up (22 Dec 2026)
+        self.assertEqual(sum(1 for n, _ in robot.calls if n == "take_photo"), 2)
+        self.assertEqual(sum(1 for n, _ in robot.calls if n == "camera_preview"), 2)
+
+    def test_misheard_steal_still_starts_it(self):
+        for heard in ("seal the color", "steel a colour", "steal a colour"):
+            self.assertTrue(acts.COLOUR_ASK.search(heard), heard)
+        self.assertFalse(acts.COLOUR_ASK.search("seal the envelope"))
+
+    async def test_held_closer_on_the_second_look(self):
+        b = make_brain()
+        with tempfile.TemporaryDirectory() as d:
+            grey, red = picture(f"{d}/grey.jpg", None), picture(f"{d}/red.jpg", (230, 30, 30))
+            robot = FakeRobot(photo=grey)
+            real = robot.call_tool
+
+            async def call_tool(name, args):
+                out = await real(name, args)
+                if name == "take_photo":
+                    robot.photo = red                 # held closer for the second photo
+                return out
+            robot.call_tool = call_tool
+            self.assertEqual(await b.acts.steal_colour(robot), "red")
+        b.acts.stop_glow()
 
     async def test_tickle_sneezes_when_the_finger_pulls_away(self):
         b = make_brain()

@@ -299,6 +299,10 @@ LINES.update({
         ("", "I can't taste a colour. Hold it closer!"),
         ("", "That's too grey to eat. Something brighter?"),
     ]),
+    "colour_give_up": ("sad", [
+        ("", "Still nothing tasty. Ask me again with something bright."),
+        ("", "Too grey again. Bring me something colourful and ask again."),
+    ]),
     "colour_camera": ("sad", [
         ("", "My camera blinked. Try again?"),
     ]),
