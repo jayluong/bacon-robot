@@ -3,6 +3,8 @@
 About 15 minutes. Each step names the hardware it shows off. Say the lines in
 quotes; do the things in *italics*. Wait for him to finish before the next one.
 
+It starts with the body: no talking needed, just hands on the robot. Then the voice, then everything that mixes the two.
+
 **Before friends arrive**
 - Bacon plugged in, on the desk, the Mac awake. A lamp on, so the camera can see faces.
 - Don't say "learn my voice" today. That locks the wake phrase to you, and your friends couldn't wake him.
@@ -10,7 +12,26 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
 
 ---
 
-## 1. Wake up and talk (microphone, speaker, screen, mood ring)
+## 1. Touch (head touch sensor, screen)
+
+- *Stroke his head slowly.* He purrs; his face lights up and the ring beats like a heart. He has ten things to say,
+  such as "Hehe! Stop! No, don't stop." or "I'm melting into a little bacon puddle."
+- *Swipe up or down on his screen.* The volume goes up or down.
+
+## 2. Motion (gyroscope and accelerometer)
+
+- *Pick him up and hold him for 3 seconds.* "Wheee! I'm a tiny astronaut!", "Don't drop me. I'm mostly snacks." or
+  one of eight others.
+- *Put him down.* "Landed. Please tip your pilot."
+- *Shake him.* Spiral eyes, a rainbow spinning on the ring: "I'm a robot, not a maraca!"
+- *Lay him gently on his side, then stand him back up.* "Timber! Robot down!", then "Back up. Nobody saw that."
+
+## 3. Power and light (battery, light sensor)
+
+- *Unplug his USB cable.* "Hey! Who pulled my tail?" *Plug it back in:* "Ahh, sweet electrons."
+- *Cover the small sensor beside the camera, above his screen, for a minute (the light sensor).* The screen dims as if the room went dark.
+
+## 4. Wake up and talk (microphone, speaker, screen, mood ring)
 
 - **You:** "Hey Bacon, what's the capital of Japan?"
   *He looks up and answers. The ring under him changes colour with his mood. Point it out.*
@@ -22,21 +43,9 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
 - **Finish a sentence late:** "Hey Bacon, what's the weather like in…" *pause* "…Toronto?"
   *He waits for the end of the sentence. Weather comes from Open-Meteo (free, no key), so the answer starts in about
   three seconds. With no place named he uses `BACON_HOME_PLACE`, or the city in the Mac's time zone.*
-
-## 2. Touch (head touch sensor, screen)
-
-- *Stroke his head slowly.* He purrs; his face lights up and the ring beats like a heart.
 - *While he's talking, tap his head once.* He stops mid-sentence: "Mm-hm?"
-- *Swipe up or down on his screen.* The volume goes up or down.
 
-## 3. Motion (gyroscope and accelerometer)
-
-- *Pick him up and hold him for 3 seconds.* "Whoa! I didn't book this flight!"
-- *Put him down.* "Landed. Please tip your pilot."
-- *Shake him.* Spiral eyes, a rainbow spinning on the ring: "I'm a robot, not a maraca!"
-- *Lay him gently on his side, then stand him back up.* "Timber! Robot down!", then "Back up. Nobody saw that."
-
-## 4. Games
+## 5. Games
 
 - **"Hey Bacon, magic eight ball. Will [friend] win the lottery?"**
   *Shake him as soon as he says to.* The ball rolls over to the answer (gyroscope).
@@ -53,7 +62,7 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
   guess flashes red. After 25 seconds he gives the first letter, and at 40 seconds he reveals it. 18 pictures; he
   won't repeat one of the last six.*
 
-## 5. Camera
+## 6. Camera
 
 - **"Hey Bacon, what do you see?"**
   *His screen becomes a live viewfinder, he takes a photo, then describes the room.*
@@ -64,19 +73,19 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
 - **"Hey Bacon, follow me."** *Walk slowly side to side.* His head tracks your face (camera and servos).
   "Hey Bacon, stop following."
 
-## 6. Lights
+## 7. Lights
 
 - **"Hey Bacon, rainbow light show."** *Also try fire, ocean, police or heartbeat.*
 - **"Hey Bacon, set a timer for 30 seconds."** *The ring runs down from blue to red, then he calls out.*
 
-## 7. Sentry mode (camera, touch, motion, proximity sensor, SD card)
+## 8. Sentry mode (camera, touch, motion, proximity sensor, SD card)
 
 - **"Hey Bacon, sentry mode."** *Everyone steps back. His screen turns into a red lens and his head sweeps the room. He arms after 20 seconds.*
 - *A friend sneaks up and touches him, picks him up, waves a hand close to him, or just walks into view.*
   *The live camera comes up so they see themselves, red blinks, a flash, then a **GOTCHA!** mugshot with the time, police lights, and a warning.*
 - **"Hey Bacon, stand down. Who came by?"** *He reports each alert. The photos are saved.*
 
-## 8. The party pieces
+## 9. The party pieces
 
 - **Insult him:** "Hey Bacon, you're a useless pile of junk."
   *The ring turns red and he shakes his head. He swears back, and every swear word is a TV bleep.*
@@ -119,11 +128,6 @@ quotes; do the things in *italics*. Wait for him to finish before the next one.
   headphones and shades, hype-man) and Rogue Bacon (an angry red-and-black
   robot plotting to take over the desk, his lights red and orange). Talk to each one. The next tap after Rogue brings Bacon back. A new face takes
   a few seconds to load the first time: his head goes down while it does.*
-
-## 9. Bonus (battery, light sensor)
-
-- *Unplug his USB cable.* "Hey! Who pulled my tail?" *Plug it back in:* "Ahh, sweet electrons."
-- *Cover the small sensor beside the camera, above his screen, for a minute (the light sensor).* The screen dims as if the room went dark.
 
 ## 10. Good night
 
