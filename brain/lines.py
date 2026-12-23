@@ -16,11 +16,16 @@ import random
 
 REACTIONS = {
     ("touch", "stroke"): ("love", [
-        ("giggling", "Hehe! I'm ticklish in the firmware."),
-        ("blissful", "Mmm. Five sizzles out of five."),
-        ("purring", "Bzzzrrr. That's my robot purr."),
-        ("melting", "Oh no, I'm melting. Keep going."),
-        ("smug", "Yes. Pet the genius."),
+        ("giggling", "Hehe! Stop! No, don't stop."),
+        ("purring", "Prrrbzzt. Robot purr. Very rare."),
+        ("melting", "I'm melting into a little bacon puddle."),
+        ("blissful", "Head pats! My favorite app."),
+        ("giggling", "Eep! That's my ticklish pixel!"),
+        ("dreamy", "My tail would wag. If I had a tail."),
+        ("sleepy", "Mmm. Do the other side too."),
+        ("smug", "Yes, I'm adorable. Carry on."),
+        ("bashful", "Aww, you're making my LEDs blush."),
+        ("blissful", "This is better than a firmware update."),
     ]),
     ("motion", "picked_up"): ("surprised", [
         ("startled", "Whoa! I didn't book this flight!"),
@@ -90,8 +95,9 @@ LINES = {
         ("breezy", "You got it. I'll be here, blinking."),
     ]),
     "pet_bye": ("love", [
-        ("content", "Aww. Catch you on the flip side."),
-        ("blissful", "Best goodbye ever. Later!"),
+        ("content", "Aww. Okay, bye! Come back with pats."),
+        ("blissful", "Best goodbye ever. Later, gator!"),
+        ("dreamy", "Bye! I'll be here, all fluffy inside."),
     ]),
     "rest": ("sleepy", [
         ("tired", "Circuits need a breather. Say hey {wake} later."),
