@@ -50,6 +50,7 @@ LEDS = fun.LEDS
 
 # "They bacon, seal the color" (22 Dec 2026) went to the model, which lit him magenta for half an hour.
 COLOUR_ASK = re.compile(r"(?i)\b(steal|seal|steel)\b.{0,25}\bcolou?rs?\b|\bcolou?r[- ]?thief\b"
+                        r"|^\W*(hey\W+\w+\W+)?feel\s+(a|the)\s+colou?r\W*$"   # "steal" heard as "feel" (23 Dec 2026)
                         r"|\b(eat|slurp|suck up|drink)\b.{0,20}\bcolou?rs?\b")
 GIVE_BACK = re.compile(r"(?i)\b(give|spit|put|bring)\b.{0,25}\bback\b|\breturn\b.{0,20}\bcolou?r\b")
 TICKLE_ASK = re.compile(r"(?i)\bticklish\b|\btickl(e|ing)\b.{0,20}\b(you|bacon|your nose|him)\b"

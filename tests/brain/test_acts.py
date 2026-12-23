@@ -182,9 +182,10 @@ class Acts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(1 for n, _ in robot.calls if n == "camera_preview"), 2)
 
     def test_misheard_steal_still_starts_it(self):
-        for heard in ("seal the color", "steel a colour", "steal a colour"):
+        for heard in ("seal the color", "steel a colour", "steal a colour", "feel the color", "Hey bacon feel the color"):
             self.assertTrue(acts.COLOUR_ASK.search(heard), heard)
         self.assertFalse(acts.COLOUR_ASK.search("seal the envelope"))
+        self.assertFalse(acts.COLOUR_ASK.search("can you feel the color of music?"))
 
     async def test_held_closer_on_the_second_look(self):
         b = make_brain()
