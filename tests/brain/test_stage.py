@@ -177,6 +177,14 @@ class Acting(unittest.TestCase):
         asyncio.run(go())
         self.assertNotIn("clear_overlay", [n for n, _ in self.mcp.calls])
 
+    def test_a_tap_while_the_face_changes_drops_the_line(self):
+        # 23 Dec 2026: the tap came while show_mood waited on the robot; the line still went out.
+        async def tap_meanwhile(mcp, raw):
+            self.b.cut_round = True
+        self.b.show_mood = tap_meanwhile
+        asyncio.run(self.b.push_line(self.mcp, "Papa bear's porridge was too hot."))
+        self.assertNotIn("say_push", [n for n, _ in self.mcp.calls])
+
     def test_can_be_turned_off(self):
         with mock.patch.object(stage, "EMOTES_ON", False):
             names = self.play("😍 Love it. *hearts*")

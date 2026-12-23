@@ -1532,6 +1532,10 @@ class Brain:
             or (spoken_words and self.joke_round and not self.joke_paused and text.rstrip().endswith("?"))
         self.speaking = True
         await self.show_mood(mcp, raw)
+        if self.cut_round:
+            # A tap while the face changed: the line was past the check above and still went
+            # out, a sentence after "interrupted mid-answer" (23 Dec 2026).
+            return
         if not re.search(r"[A-Za-z0-9]", text):
             self.gesture(mcp, "", moods.read(raw), acts=acts)    # a direction (or a feeling) on its own
             return
